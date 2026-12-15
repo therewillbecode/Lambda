@@ -1,0 +1,10 @@
+name = "simply-typed-lc"
+version = "0.1.0"
+defaultTargets = ["simply-typed-lc"]
+
+[[lean_lib]]
+name = "SimplyTypedLc"
+
+[[lean_exe]]
+name = "simply-typed-lc"
+root = "Main"
