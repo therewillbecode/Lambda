@@ -1,6 +1,7 @@
 -- The lambda calculus plus a type system is called
--- the simply-typed lambda calculus. This is a tiny programmming language
--- based on the simply-typed lambda calculus.
+-- the simply-typed lambda calculus. Lets make a tiny programmming language
+-- based on the simply-typed lambda calculus STLC. This language is at the
+-- core of every modern functional programming language, even Lean itself.
 --open Std (HashMap)
 import Std.Data.HashMap.Basic
 import Lean.Exception
@@ -28,7 +29,7 @@ instance : ToString Typ where
 
 
 -- STLC expressions are of the form:
--- e ::= x | λx : τ. e | e1 e2 | n | e1 + e2 | ()
+-- e ::= x | λx : τ. e | e1 e2 | n | () -- for later ... | e1 + e2
 inductive Expr : Type
   | unit : Expr -- ()
   | int : Int → Expr -- n
@@ -39,8 +40,6 @@ inductive Expr : Type
 
 
 declare_syntax_cat expr
-
-
 --syntax:61"λ" expr  ":" expr:62 "->" : expr -- Expr.lambda
 
 syntax num : expr  -- int for Arith.int
@@ -102,15 +101,8 @@ macro_rules
 --instance {TypeCheckResult} : ToString TypeCheckResult where
 --  toString p := s!"({p.currentStepType})"
 
-structure TypeCheckResult where
--- stack data structure allowing us to store and retrieve the type for a given vriable by name.
--- When we enter a functions we push the bound variable to the stack. When leaving a function body
--- we need to pop the bound variable from the stack.
-  context : Array (String × Typ)
-  typ : Typ
 
-abbrev TypeErr := String
-
+--abbrev context := Array (String × Typ)
 
 -- Array (String × )
 
@@ -118,7 +110,7 @@ abbrev TypeErr := String
 -- typing context which was denoted as the symbol capital gamma in the typing rules Γ.
 -- ctx is just a stack that stores the name and type of a bound variable. We use a stack to sidestep
 -- the need to worry about variable name shadowing.
-def Expr.typeCheck (ctx: Array (String × Typ)) (e : Expr) : Except TypeErr Typ :=
+def Expr.typeCheck (ctx: Array (String × Typ)) (e : Expr) : Except String Typ :=
   match ctx, e with
   -- Int such as `1` is a literal value so we are done
   --
@@ -144,11 +136,6 @@ def Expr.typeCheck (ctx: Array (String × Typ)) (e : Expr) : Except TypeErr Typ 
      let newCtx := ctx.push $ Prod.mk argName argType
      -- Recursively call the typechecker on the return value to get its type
      let returnType ← Expr.typeCheck newCtx body
-      -- the arg variable to this lambda is only available in the scope of the lambda body.
-      -- Since we have finished evaluating the type of the lambda body. The arg variable is
-      -- no longer needed as it will never be used again, so lets pop it from the stack that
-      -- represents our typing context.
-     let updatedCtx := newCtx.drop 1
      Except.ok $ Typ.arrow argType returnType
   --        Γ ⊢ e1 : τ → τ'     Γ ⊢ e2 : τ
   -- T-APP _________________________________  The type for an application of a lambda abstraction
@@ -159,25 +146,37 @@ def Expr.typeCheck (ctx: Array (String × Typ)) (e : Expr) : Except TypeErr Typ 
       | Typ.arrow argType returnType => do
           let e2Type: Typ  ←  Expr.typeCheck ctx e2
           match argType == e2Type with
-           | false => Except.error $ String.join ["lambda takes ", toString argType, "as an arg, but received ", toString e2Type]
+           | false => Except.error $ String.join ["lambda takes ", toString argType, " as an arg, but received ", toString e2Type]
            | true => Except.ok returnType
       | notALambda => Except.error $ String.join ["Can only apply lambdas but was given a ", toString notALambda]
 
 
 #eval! do
-  match Expr.typeCheck (HashMap.emptyWithCapacity 5) (`[Expr| λ "x" : Int . 1]) with
-  | .ok a      => IO.println a.typ
+  match Expr.typeCheck (Array.empty) (`[Expr| λ "x" : Int . 1]) with
+  | .ok a      => IO.println a
   | .error _   => IO.println "error"
 
 #eval! do
-  match Expr.typeCheck (HashMap.emptyWithCapacity 5) (`[Expr| λ "x" : Int . λ "y" : Int. 2 ]) with
-  | .ok a      => IO.println a.typ
+  match Expr.typeCheck (Array.empty) (`[Expr| λ "x" : Int . λ "y" : Int. 2 ]) with
+  | .ok a      => IO.println a
   | .error _   => IO.println "error"
 
 #eval! do
-  match Expr.typeCheck (HashMap.emptyWithCapacity 5) (`[Expr| (λ "x" : Int . "x") 1]) with
-  | .ok a      => IO.println a.typ
+  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int . "x") 1]) with
+  | .ok a      => IO.println a
   | .error _   => IO.println "error"
+
+#eval! do
+  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int -> Int . "x") 1]) with
+  | .ok a      => IO.println a
+  | .error b   => IO.println b
+
+#eval! do
+  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int -> Int . "x")  (λ "y" : Int . 3)]) with
+  | .ok a      => IO.println a
+  | .error b   => IO.println b
+
+
 
 
 
@@ -224,19 +223,40 @@ def x := jsx%{<b>You can use {...htmlLetters} in Lean {.text s!"{1 + 3}"}!<hr/><
 -- Right, thats our context. Think of it as a set of assumptions.
 -- Now lets use these assumptions and the typing rules to prove that `odd 3` is a "well-typed' expression.
 --
--- First look at the typing rule for function application called `T-app`, read it as the type of function/lambda application.
+-- First look at the typing rule for function application called `T-App` which is the typing rule for function
+-- application in the simply typed lambda calculus.
+--
+--         Γ ⊢ e1 : τ → τ'       Γ ⊢ e2 : τ
+-- T-APP ____________________________________
+--                   Γ ⊢ e1 e2 : τ'
+--
+-- τ and τ' are examples of "metavariables". They are placeholders for actual types in our language.
+-- So in practice they will be types in our langauge such as `Int` or `Int -> Int` for example.
+--
+-- The ⊢ symbol is called a "turnstile." and it means "entails".
+--
+-- These typing rules with the fancy bar ____ are basically an alternative notation for logical implications.
+--
+-- The logical statements or "premises" above the bar need to all be true in order from the conclusion
+-- below the bar to be true. See the bar as being equivalent to implication usually denoted  ⇒ .
+-- So this typing rule is saying:
+--
+--        proposition_1   proposition_2 .... proposition_N
+--       ___________________________________________________
+--               final-proposition (conclusion)
+--
+-- If  proposition_1   proposition_2 .... proposition_N are all true then  final-proposition (conclusion) is true.
+--
+-- Or alternatively:
+--
+--  proposition_1 ∧ proposition_2 ∧ ....  ∧ proposition_N ⇒ final-proposition (conclusion).
+--
+-- To spell it out again:
 --
 --          Γ ⊢ e1 : τ → τ'  <-- if this is true         Γ ⊢ e2 : τ <-- and this is true
 -- T-APP ___________________________________________________________________________________
 --                              Γ ⊢ e1 e2 : τ' <-- Then this is true
 --
--- We read typing rules as logical statements above the bar need to all be true and then it follows
--- from this that the conclusion (the proposition below the bar) is true. So its just a logical argument.
--- The premises are all the propositions above the bar ___ and these all being true imply that the conclusion is true.
---        proposition_1   proposition_2 .... proposition_N
---       ___________________________________________________
---               final-proposition (conclusion)
--- The name of the rule `T-APP` refers to the "type of a function application".
 -- Look below the bar at the conclusion:   Γ ⊢ e1 e2 : τ'
 -- e1 e2 denote an "application" of a value called e1 to a value of e2. So for `odd 3`
 -- e1 = `odd` and e2 = `3`. Great lets fill in the values into the T-APP rule.
@@ -251,13 +271,14 @@ def x := jsx%{<b>You can use {...htmlLetters} in Lean {.text s!"{1 + 3}"}!<hr/><
 -- Γ can be thought of as our hashmap of variables to types. So we can just use the T-VAR rule which
 -- which gets the type of our variable called `odd` from the context Γ.
 --
---          x : τ ∈ Γ
--- T-VAR _______________
+--         x : τ ∈ Γ
+-- T-VAR ______________
 --         Γ ⊢ x : τ
 
 --         odd : Int → Bool ∈ Γ
--- T-VAR ________________________
---           Γ ⊢ odd : Int → Bool
+-- T-VAR _________________________
+--         Γ ⊢ odd : Int → Bool
+--
 -- Lets look again at the context
 -- Γ =
 --  age: Int
@@ -411,7 +432,7 @@ def eval : int := sorry
 --
 -- Here are the lemmas for both properies.
 --
--- 1. Lemma - Progress: · ⊢ e : τ, then val(e) ∨ ∃e'.e ↦ e'
+-- --- First main Lemma - Progress: · ⊢ e : τ, then val(e) ∨ ∃e'.e ↦ e'
 --
 -- Progress says that our typechecker doesn't get stuck. Progress, means We will never on a well typed program hit `42 + true`. The progress lemma says
 -- that if `e` is a well-typed expression then either `e` is
@@ -423,26 +444,82 @@ def eval : int := sorry
 --
 -- `if `e` is a well-typed expression.`
 --
--- So the lemma doesn't apply to expressions like `true + 1` that are not well typed. This means that
--- we simply are not reasoning in anyway here about how the typechecker runs on programs that are not
--- typed.
+-- So the lemma doesn't apply to expressions like `true + 1` that are not well typed. The typechecker is stuck on nonsensical
+-- expressions like these for good reason. When we talk of progress we are talking about progress on well-typed expressions.
+-- It doesn't make sense to talk about progress on non well-typed expressions as a correct typechecker will inevitably hit
+-- a point where it gets stuck, because there isn't a valid typing rule to apply such as for the case of `true + 1`.
 --
--- Typecheckers should always get stuck on programs that aren't well typed. However any behaviour is out of the scope
--- of type soundness according to the syntactic definition.
+-- Outline of steps of the proof for progress
 --
--- But if our typechecker got stuck on a well-typed program then the progress lemma would not
--- hold for our typechecker. Since this lemma says that for all well typed programs our typechecker
--- never gets stuck.
-
--- 2. Lemma - Preservation: if · ⊢ e : τ and e ↦ e' then · ⊢ e': τ
+--1. inversion lemma for typing relation
+--
+--    Lemmas: (double check these are typed up correctly from https://web.engr.oregonstate.edu/~huanlian/teaching/PL/lec-8-substitution-typability.pdf)
+--    1.1. If  `Γ ⊢ true : R, then R = Bool.
+--    1.2. If  `Γ ⊢ false : R, then R = Bool.
+--    1.3. If  `Γ ⊢ if t1 then t2 else t3 : R, then `Γ ⊢ t1 : Bool and
+--           `Γ ⊢ t2, t3 : R.
+--    1.4. If  `Γ ⊢ x : R, then `x : R ∈ Γ
+--    1.5. If  `Γ ⊢ x:T1.t2 : R, then R = T1 → R2 for some R2 with
+--        , x:T1 `Γ ⊢ t2 : R2.
+--    1.6. If  `Γ ⊢ t1 t2 : R, then there is some type T11 such that
+--     `Γ ⊢ t1 : T11 → R and  `Γ ⊢ t2 : T11.
+--
+--2.  canonical forms lemma
+--
+--Lemmas:
+--2.1. If v is a value of type Bool, then v is either true or false.
+--2.2. If v is a value of type T1→ T2, then v has the form x:T1.t2
+--
+--3.  Progress theorem
+--    Theorem: Suppose t is a closed, well-typed term (that is, `Γ ⊢ t : T
+--    for some T). Then either t is a value or else there is some t' with
+--    t → t'.
+--
+--
+--
+-- ---- Second main Lemma - Preservation: if · ⊢ e : τ and e ↦ e' then · ⊢ e': τ
 --
 -- Preservation says our typechecker when working through a well typed expression shouldn't
--- ever change its type. For example a lambda value of type Int → Int, no matter what steps
--- the typechecker makes in the body of that lambda should never result in this lambda being
--- anything other than a lambda from Int → Int. If preservation is proven we have a guarantee
--- that its impossible to  make a type checkeing step in the body that results in the typechecker
--- saying "oh this lambda actually returns a Bool, not an Int like we originally thought so change
--- its type please".
+-- ever change the type of value after reducing it.
+--
+-- So preservation in the example reduction below means the type
+-- of the expression in the same in each step.
+--
+--   (λx. λs. x) (λk. 1) 2
+--  → (λs. λk. 1) 2
+--  → λk. 1
+--
+--
+--
+-- Outline of steps of proof for preservation:
+--1 Weakening
+--
+--Weakening tells us that we can add assumptions to the context
+--without losing any true typing statements.
+--
+--Lemma: If  `Γ ⊢ t : T and x ∉ dom(Γ), then Γ, x:S ⊢ t : T.
+--
+--2. Permutation
+--
+--Permutation tells us that the order of assumptions in (the context) Γ
+--does not matter.
+--
+--Lemma: If `Γ ⊢ t : T and Δ is a permutation of Γ, then  `Δ ⊢ t : T`
+--
+--3. Substitution preserves types - the "Substitution Lemma"
+--
+--Says types are preserved under substitition.
+--
+--Lemma: If `Γ, x : S ⊢ t : T and Γ ⊢ s : S, then Γ ⊢ [x ↦ s]t : T`
+--
+--Proof: By induction on the depth of a derivation of
+--`Γ, x:S ⊢ t : T`. Proceed by cases on the final typing rule used in
+--the derivation.
+--
+--See rest of outline of proof at `https://web.engr.oregonstate.edu/~huanlian/teaching/PL/lec-8-substitution-typability.pdf`
+--
+--4. Reduction preserves types (i.e., preservation)
 --
 -- Together these lemmas combined prove theorem 3, which says our typechecker is syntactically sound.
+-- That is the typechecker nevers arrive at a stuck state with a bad type given a program is well-typed.
 -- 3.  Progress & Preservation ⇒ Type Soundness (Aka Type-Safety)
