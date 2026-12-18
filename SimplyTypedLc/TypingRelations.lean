@@ -128,6 +128,18 @@ inductive ExprHasType : Ctx → Expr → Typ → Prop where
        -- Finally I'll give you back a proof that the expression
        -- you gave me originally has a type of
 
+-- Says an integer can only have an Int type.
+-- If we have an expression `e` of type `Int` then
+-- `∃n such that e = Expr.int n`
+theorem canonical_int {Γ : Ctx} {e : Expr} (ht : ExprHasType Γ e .int) (hv : Value e) :
+    ∃ n : Int, e = Expr.int n := by
+    cases hv
+    exact ⟨_, rfl⟩
+    obtain ⟨a,v⟩ := ht
+
+
+
+
 
 -- Operational semantics.
 --
@@ -244,6 +256,16 @@ def betaReduce (e: Expr) : Expr := match e with
 
 
 
+inductive Step : Expr → Expr → Prop where
+  | appL (e₁ e₁' e₂ : Expr)
+  -- give a proof that e₁ reduces ("step") to e₁'
+  -- and you get back a proof that  (.app e₁ e₂) steps to (.app e₁' e₂)
+    : Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
+  | appR (v₁ e₂ e₂' : Expr)
+    : Value v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
+  | appAbs  (τ : Ty)  (body v₂ : Expr)
+    : Value v₂ → Step (.app (.lambda  τ body) v₂) (substituteVar  v₂ body)
+
 -- this formalises the operational semantics of STLC
 --The inductive type step below describes a single step of computation in
 -- what is known as a “small-step operational semantics”.
@@ -328,6 +350,15 @@ macro_rules
 #eval! substituteVar (`[Expr| λ "b" : Int. λ "y" : Int. "y"]) "y" (Expr.var "a")
 #eval! substituteVar (`[Expr| (λ "b" : Int.  λ "y" : Int.  "b") 2]) "b" (Expr.int 3)
 
+
+#eval! betaReduce (`[Expr| (λ "x" : Int . "x") 1])
+#eval! betaReduce (`[Expr| (λ "x" : Int . "x")])
+-- Gets the lambda into normal form by beta reducing the body
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "y" : Int. "y") 1)])
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1))])
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1) 2)])
+
+
   --| .ok a      => IO.println a
   --| .error _   => IO.println "error"
 
@@ -391,3 +422,128 @@ def Expr.typeCheck (ctx: Ctx) (e : Expr) : Except String Typ :=
            | false => Except.error $ String.join ["lambda takes ", toString argType, " as an arg, but received ", toString e2Type]
            | true => Except.ok returnType
       | notALambda => Except.error $ String.join ["Can only apply lambdas but was given a ", toString notALambda]
+
+
+-- Now we want to prove that our typechecker is sound. Type soundness is also known as "type safety".
+-- You may have heard the words, "that language is type safe" before.
+--
+-- To understand Type Soundness, think about a typesystem as making an prediction about
+-- runtime behaviour. A typechecker being "sound" means that this prediction about a program is right.
+-- A proof of soundness for a typechecker is a guarantee the prediction is right. Why is a typechecker making
+-- a prediction? Well remember typecheckers don't actually run the program. Unlike interpreters that actually run
+-- programs, typecheckers don't loop many times over expressions instead just stepping over expressions in the program AST once.
+-- So there is plenty of scope in practice for a typechecker to get the prediction wrong and to wrongly infer
+-- say that an expression will be of type Int when at runtime something happens that means the value
+-- ends up having type Bool.
+--
+-- So proving type soundness is about proving that our typechecker always gets it right when making
+-- predictions about the type of a value at runtime.
+--
+-- There are two main approaches to defining type soundness, syntactic and semantic.
+-- Syntactic type soundness only tells us about the predictions for well-typed programs. `true +1` for example
+-- is a program that is not well typed and hence would be considered completely out of scope when considering
+-- syntactic type soundness.
+
+-- What if we wanted to reason about the typechecker predictions on programs that arent well typed like `true + 1`, don't we get any
+-- Then you would want to look at the idea of semantic type soundness. This approach is more fruitful in languages like
+-- Rust where you have a mixture of safe and unsafe code where the unsafe code could be not well-typed. Some
+-- researchers even argue that now is the time to start favouring semantic type soundness, even though its idea
+-- that goes back to Milner in 1978.
+--
+-- Let's prove that the typechecker for our language has syntactic type soundness since its conceptually simple for now.
+-- To prove syntatic type soundness we need to show that our typechecker
+-- satisfies two properties called progress and preservation.
+--
+-- Here are the lemmas for both properies.
+--
+-- --- First main Lemma - Progress: · ⊢ e : τ, then val(e) ∨ ∃e'.e ↦ e'
+--
+-- Progress says that our typechecker doesn't get stuck. Progress, means We will never on a well typed program hit `42 + true`. The progress lemma says
+-- that if `e` is a well-typed expression then either `e` is
+-- a literal value and we are done, or e is not a literal value and our typechecker can
+-- take another well-defined step to evaluate its type.
+
+-- On the other hand if we had a program that was not well-typed such as`(λx: Int. x) true`. What does the
+-- progress lemma say? Nothing actually. Look at the beginning of the progress lemma
+--
+-- `if `e` is a well-typed expression.`
+--
+-- So the lemma doesn't apply to expressions like `true + 1` that are not well typed. The typechecker is stuck on nonsensical
+-- expressions like these for good reason. When we talk of progress we are talking about progress on well-typed expressions.
+-- It doesn't make sense to talk about progress on non well-typed expressions as a correct typechecker will inevitably hit
+-- a point where it gets stuck, because there isn't a valid typing rule to apply such as for the case of `true + 1`.
+--
+-- Outline of steps of the proof for progress
+--
+--1. inversion lemma for typing relation
+--
+--    Lemmas: (double check these are typed up correctly from https://web.engr.oregonstate.edu/~huanlian/teaching/PL/lec-8-substitution-typability.pdf)
+--    1.1. If  `Γ ⊢ true : R, then R = Bool.
+--    1.2. If  `Γ ⊢ false : R, then R = Bool.
+--    1.3. If  `Γ ⊢ if t1 then t2 else t3 : R, then `Γ ⊢ t1 : Bool and
+--           `Γ ⊢ t2, t3 : R.
+--    1.4. If  `Γ ⊢ x : R, then `x : R ∈ Γ
+--    1.5. If  `Γ ⊢ x:T1.t2 : R, then R = T1 → R2 for some R2 with
+--        , x:T1 `Γ ⊢ t2 : R2.
+--    1.6. If  `Γ ⊢ t1 t2 : R, then there is some type T11 such that
+--     `Γ ⊢ t1 : T11 → R and  `Γ ⊢ t2 : T11.
+--
+--2.  canonical forms lemma
+--
+--Lemmas:
+--2.1. If v is a value of type Bool, then v is either true or false.
+--2.2. If v is a value of type T1→ T2, then v has the form x:T1.t2
+--
+--3.  Progress theorem
+--    Theorem: Suppose t is a closed, well-typed term (that is, `Γ ⊢ t : T
+--    for some T). Then either t is a value or else there is some t' with
+--    t → t'.
+--
+--
+--
+-- ---- Second main Lemma - Preservation: if · ⊢ e : τ and e ↦ e' then · ⊢ e': τ
+--
+-- Preservation says our typechecker when working through a well typed expression shouldn't
+-- ever change the type of value after reducing it.
+--
+-- So preservation in the example reduction below means the type
+-- of the expression in the same in each step.
+--
+--   (λx. λs. x) (λk. 1) 2
+--  → (λs. λk. 1) 2
+--  → λk. 1
+--
+--
+--
+-- Outline of steps of proof for preservation:
+--1 Weakening
+--
+--Weakening tells us that we can add assumptions to the context
+--without losing any true typing statements.
+--
+--Lemma: If  `Γ ⊢ t : T and x ∉ dom(Γ), then Γ, x:S ⊢ t : T.
+--
+--2. Permutation
+--
+--Permutation tells us that the order of assumptions in (the context) Γ
+--does not matter.
+--
+--Lemma: If `Γ ⊢ t : T and Δ is a permutation of Γ, then  `Δ ⊢ t : T`
+--
+--3. Substitution preserves types - the "Substitution Lemma"
+--
+--Says types are preserved under substitition.
+--
+--Lemma: If `Γ, x : S ⊢ t : T and Γ ⊢ s : S, then Γ ⊢ [x ↦ s]t : T`
+--
+--Proof: By induction on the depth of a derivation of
+--`Γ, x:S ⊢ t : T`. Proceed by cases on the final typing rule used in
+--the derivation.
+--
+--See rest of outline of proof at `https://web.engr.oregonstate.edu/~huanlian/teaching/PL/lec-8-substitution-typability.pdf`
+--
+--4. Reduction preserves types (i.e., preservation)
+--
+-- Together these lemmas combined prove theorem 3, which says our typechecker is syntactically sound.
+-- That is the typechecker nevers arrive at a stuck state with a bad type given a program is well-typed.
+-- 3.  Progress & Preservation ⇒ Type Soundness (Aka Type-Safety)

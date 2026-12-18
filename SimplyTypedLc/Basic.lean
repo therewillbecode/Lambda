@@ -2,12 +2,14 @@
 -- the simply-typed lambda calculus. Lets make a tiny programmming language
 -- based on the simply-typed lambda calculus STLC. This language is at the
 -- core of every modern functional programming language, even Lean itself.
---open Std (HashMap)
+--
+-- For simplicity of evaluation of expressions in our language we will restrict
+-- expressions to closed terms which means we forbid free variables
+-- (variables not bound to a lambda). So `(λ x: Int. 2) a` is not an
+-- allowed expression in our language because `a` is a free variable
+-- and we forbid such variables that aren't introduced by a λ.
 import Std.Data.HashMap.Basic
 import Lean.Exception
---import Lean
---open Lean Widget
-import ProofWidgets.Component.HtmlDisplay
 open Lean.Exception
 open Std
 
@@ -28,41 +30,45 @@ instance : ToString Typ where
   toString typ := typToString typ
 
 
--- STLC expressions are of the form:
--- e ::= x | λx : τ. e | e1 e2 | n | () -- for later ... | e1 + e2
+-- Here is the grammar for STLC expressions `e`
+-- e ::= x | λx : τ. e | e1 e2 | n | ()
 inductive Expr : Type
-  | unit : Expr -- ()
-  | int : Int → Expr -- n
-  | var : String → Expr -- a variable
-  -- λx : τ. e -- called a "lambda abstraction". Its just a unary function.
-  | lambda : Typ → String → Expr → Expr
-  | app : Expr → Expr → Expr -- application
+  | unit : Expr
+  | int : Int → Expr
+  | var : String → Expr
+  | lambda : Typ → String → Expr → Expr  -- λx : τ. e
+  | app : Expr → Expr → Expr -- lambda application
 
+
+def exprToString (expr: Expr) :=
+ match expr with
+  | .int i => toString i
+  | .unit => "()"
+  | .var varName => varName
+  | .lambda argType argName body =>  s!"(λ{argName} : {argType}. {exprToString body})"
+  | .app e1 e2 => String.join [exprToString e1, " ", exprToString e2]
+
+instance : ToString Expr where
+  toString := exprToString
 
 declare_syntax_cat expr
---syntax:61"λ" expr  ":" expr:62 "->" : expr -- Expr.lambda
 
-syntax num : expr  -- int for Arith.int
-syntax str : expr  -- strings for Arith.symbol
+syntax num : expr
+syntax str : expr
 
-
---syntax:70 expr:70 "*" expr:71 : expr  -- Arith.mul
 syntax "(" expr ")" : expr  -- parenthesized expressions
-
 
 -- auxiliary notation for translating `expr` into `term`
 syntax "`[Expr| " expr "]" : term
 
 declare_syntax_cat typ
 syntax "Int" : typ
-syntax str : typ  -- strings for Typ
+syntax str : typ  -- strings denoting a type.
 syntax "`[Typ| " typ "]" : term
 syntax "(" typ ")" : typ  -- parenthesized expressions
-syntax:60  "λ" str ":" typ:61 "." expr : expr  -- Expr.lambda
+syntax:60  "λ" str ":" typ:61 "." expr : expr  -- lambda definition - Expr.lambda
 syntax:61  typ "->" typ : typ
-syntax:71  expr expr : expr -- Expr.app
-
---syntax "`[Lamb| " lamb "*" lamb "]" : term
+syntax:71  expr expr : expr -- function application
 
 macro_rules
   | `(`[Typ| $argTyp:typ -> $retTyp:typ]) => `(Typ.arrow `[Typ| $argTyp]  `[Typ| $retTyp])
@@ -72,20 +78,13 @@ macro_rules
 macro_rules
   | `(`[Expr| $num:num]) => `(Expr.int $num)
   | `(`[Expr| $str:str]) => `(Expr.var $str)
-  -- `(`[Expr| $expr:expr]) => `(Expr.lamb $num)
- -- macro n:num "**" m:num : term
---  | `(`[Expr| $arg:expr * $typ:expr  & $ret:expr ]) => `(Expr.lambda $arg $typ $ret  )
   | `(`[Expr| λ $x:str : $typ:typ . $val:expr]) => `(Expr.lambda `[Typ| $typ]  $x `[Expr| $val])
-  | `(`[Expr| $a:expr $b:expr]) => `(Expr.app `[Expr| $a] `[Expr| $b]) -- application
+  | `(`[Expr| $a:expr $b:expr]) => `(Expr.app `[Expr| $a] `[Expr| $b]) -- function application
   | `(`[Expr| ($x)]) => `(`[Expr| $x])
 
 
-  --| `(`[Expr| $s:str]) => `(Expr.symbol $s)
-  --| `(`[Expr| $num:num]) => `(Expr.int $num)
-  --| `(`[Expr| $x + $y]) => `(Expr.add `[Expr| $x] `[Expr| $y])
-  --| `(`[Expr| $x * $y]) => `(Expr.lambda `[Expr| $x] `[Expr| $y])
-  --| `(`[Expr| ($x)]) => `(`[Expr| $x])
---
+-- Checking our macro works for parsing.
+
 #check `[Expr| 1] -- Expr.int 1 : Expr
 #check `[Expr| λ "x" : Int . 1] -- Expr.lambda Typ.int "x" (Expr.int 1) : Expr
 #check `[Expr| λ "x" : Int . "x"] -- Expr.lambda Typ.int "x" (Expr.var "x") : Expr
@@ -93,104 +92,111 @@ macro_rules
 #check `[Expr| λ "x" : (Int -> Int) . 1] -- Expr.lambda (Typ.int.arrow Typ.int) "x" (Expr.int 1) : Expr
 #check `[Expr| λ "x" : (Int -> Int -> Int) . 1] -- Expr.lambda (Typ.int.arrow (Typ.int.arrow Typ.int)) "x" (Expr.int 1) : Expr
 #check `[Expr| λ "x" : (Int -> Int -> Int) . ( λ "y" : Int . 2 )]
--- Expr.lambda (Typ.int.arrow (Typ.int.arrow Typ.int)) "x" (Expr.lambda Typ.int "y" (Expr.int 2)) : Expr
-
 #check `[Expr| (λ "x" : Int . 1) 2] -- (Expr.lambda Typ.int "x" (Expr.int 1)).app (Expr.int 2) : Expr
 
 
---instance {TypeCheckResult} : ToString TypeCheckResult where
---  toString p := s!"({p.currentStepType})"
+-- Takes an expression and swaps out any vars of the given name for the target
+-- expression in the body of any lambdas in the expression.
+-- So for example:
+-- substituteVar (λa. λb. a) "a" 1 = (λa. λb. 1)
+def substituteVar (expr: Expr) (varName: String) (newExpr: Expr) : Expr := match expr with
+  | Expr.unit => .unit
+  | .int n => .int n
+  | .var varName' => if varName' == varName then newExpr else .var varName'
+  | .lambda argType argName body =>
+      .lambda argType argName $ substituteVar body varName newExpr
+  | .app e1 e2 => .app (substituteVar e1 varName newExpr) (substituteVar e2 varName newExpr)
+
+-- rename (λa. λb. a) "a" "c" = (λc. λb. c)
+def renameVar (oldVarName: String) (newVarName: String) (expr: Expr) : Expr := sorry
+
+-- Returns None if the expression is already in normalised form
+-- "normalised form" means cannot be reduced further.
+-- TODO - Rename variables when needed for example
+-- For example (λx.xx)(λx.x) becomes something like (λx.xx)(λy.y) or (λx.xx)(λx'.x')
+def betaReduce (e: Expr) : Expr := match e with
+  | .unit => Expr.unit
+  | .int n => .int n
+  | .var argName => .var argName
+  | .lambda argType argName body =>
+    --A lambda is in "normal form when the body can no longer be reduced.
+    .lambda argType argName $ betaReduce body
+  | .app (Expr.lambda _argType argName body) e2 =>
+     substituteVar body argName e2
+  | .app e1 e2 => .app (betaReduce e1) (betaReduce e2)
 
 
---abbrev context := Array (String × Typ)
-
--- Array (String × )
-
--- This function is our typechecker. Note that the variable called `ctx` represents our
--- typing context which was denoted as the symbol capital gamma in the typing rules Γ.
--- ctx is just a stack that stores the name and type of a bound variable. We use a stack to sidestep
--- the need to worry about variable name shadowing.
-def Expr.typeCheck (ctx: Array (String × Typ)) (e : Expr) : Except String Typ :=
-  match ctx, e with
-  -- Int such as `1` is a literal value so we are done
-  --
-  -- T-Int ___________ The type of an integer is int.
-  --       Γ ⊢ n : int
-  | _ctx, Expr.int _ => Except.ok Typ.int
-  -- Unit, the value `()` is a literal value so we are done.
-  --
-  -- T-Unit ----------------  The type of () is unit.
-  --          Γ ⊢ () : unit
-  | _ctx, Expr.unit => Except.ok Typ.unit
-  -- To get the type of variables such as "x" just look them up in the typing context Γ.
-  --         x : τ ∈ Γ
-  -- T-Var ______________ The type of a variable is given by looking up the context Γ.
-  --         Γ ⊢ x : τ
-  | ctx, Expr.var varName => match ctx.find? (·.fst == varName) with
-    | none => Except.error $ String.join ["Unbound variable: ", varName]
-    | some varType => Except.ok varType.snd
-  --          Γ, x : τ ⊢ e : τ'
-  -- T-Abs ------------------------  The type of a lambda abstraction is an arrow from arg type to
-  --        Γ ⊢ λx : τ. e : τ → τ'.  return type - function definition.
-  | ctx, Expr.lambda argType argName body => do
-     let newCtx := ctx.push $ Prod.mk argName argType
-     -- Recursively call the typechecker on the return value to get its type
-     let returnType ← Expr.typeCheck newCtx body
-     Except.ok $ Typ.arrow argType returnType
-  --        Γ ⊢ e1 : τ → τ'     Γ ⊢ e2 : τ
-  -- T-APP _________________________________  The type for an application of a lambda abstraction
-  --               Γ ⊢ e1 e2 : τ'            is the return type of the lambda.
-  | ctx, Expr.app e1 e2 => do
-    let e1Type ← Expr.typeCheck ctx e1
-    match e1Type with
-      | Typ.arrow argType returnType => do
-          let e2Type: Typ  ←  Expr.typeCheck ctx e2
-          match argType == e2Type with
-           | false => Except.error $ String.join ["lambda takes ", toString argType, " as an arg, but received ", toString e2Type]
-           | true => Except.ok returnType
-      | notALambda => Except.error $ String.join ["Can only apply lambdas but was given a ", toString notALambda]
+#eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.int 1)
+#eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.lambda .int "y" $ .int 1)
+#eval! substituteVar (`[Expr| λ "x" : Int. λ "y" : Int. "y"]) "y" (Expr.int 1)
+#eval! substituteVar (`[Expr| λ "b" : Int. λ "y" : Int. "y"]) "y" (Expr.var "a")
+#eval! substituteVar (`[Expr| (λ "b" : Int.  λ "y" : Int.  "b") 2]) "b" (Expr.int 3)
 
 
-#eval! do
-  match Expr.typeCheck (Array.empty) (`[Expr| λ "x" : Int . 1]) with
-  | .ok a      => IO.println a
-  | .error _   => IO.println "error"
-
-#eval! do
-  match Expr.typeCheck (Array.empty) (`[Expr| λ "x" : Int . λ "y" : Int. 2 ]) with
-  | .ok a      => IO.println a
-  | .error _   => IO.println "error"
-
-#eval! do
-  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int . "x") 1]) with
-  | .ok a      => IO.println a
-  | .error _   => IO.println "error"
-
-#eval! do
-  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int -> Int . "x") 1]) with
-  | .ok a      => IO.println a
-  | .error b   => IO.println b
-
-#eval! do
-  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int -> Int . "x")  (λ "y" : Int . 3)]) with
-  | .ok a      => IO.println a
-  | .error b   => IO.println b
+#eval! betaReduce (`[Expr| (λ "x" : Int . "x") 1])
+#eval! betaReduce (`[Expr| (λ "x" : Int . "x")])
+-- Gets the lambda into normal form by beta reducing the body
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "y" : Int. "y") 1)])
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1))])
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1) 2)])
 
 
-
-
-
--- TODO -  visualise typing tree for expressions in info view panel
-def htmlLetters : Array ProofWidgets.Html := #[
-    jsx%{<span style={json% {color: "red"}}>H</span>},
-    jsx%{<span style={json% {color: "yellow"}}>T</span>},
-    jsx%{<span style={json% {color: "green"}}>M</span>},
-    jsx%{<span style={json% {color: "blue"}}>L</span>}
-  ]
-#html jsx%{What, $x^3$ HTML in Lean?}
-def x := jsx%{<b>You can use {...htmlLetters} in Lean {.text s!"{1 + 3}"}!<hr/></b>}
-#html x
-#html jsx%{<div  style={json% { fontSize: "30px"}}><ProofWidgets.MarkdownDisplay contents=r"$$\frac{\frac{\mathtt{t \to t'}}{\mathtt{t_1 t_2 \to t_1' t_2} } \;\;\;\;\frac{\mathtt{t \to t'}}{\mathtt{t_1 t_2 \to t_1' t_2} }}{\mathtt{t_1 t_2 \to t_1' t_2}}$$" /></div>}
+-- Operational semantics.
+--
+-- The operational semantics of our language formally describe the steps
+-- that take place when we evaluate an expression from our STLC language.
+--
+-- β-equivalence is function application,
+-- its the main way we step through computations of lambda calculus expressions.
+--
+-- For the lambda calculus there is only one step and its just function
+-- application. The rule for carrying it out is called `β-reduction`
+-- ("pronounced beta-reduction") is the name for a single step of
+-- computation in the lambda calculus. A "reduction" is just Here
+-- it is formally:
+--
+-- β-reduction _____________________
+--            (λx : τ. e) v → e{v/x}
+--
+-- Its just function application. When you β-reduce,
+--  you remove the λ from the lambda and substitute
+-- the applied argument in the lambda's body, denoted e{v/x}.
+--
+-- e{v/x} means the expression `e` but with all occurrences
+-- of x replaced by v.
+--
+-- The → means "reduces" to. So → represents a "step".
+--
+-- So read the rule as saying drop the λx and then swap the lambda's
+-- body expression `e` with `e` but with all of the values of `x`
+-- in `e` are updated to `v`.
+--
+--
+-- Here is an example of β-reduction.
+--
+-- (λx. λs. x) (λk. 1) → (λs. λk. 1)
+--
+-- That just took one step of reduction to be fully evaluated.
+-- What about an example where there are two steps.
+--
+--    (λx. λs. x) (λk. 1) 2
+--  → (λs. λk. 1) 2
+--  → λk. 1
+--
+-- handy way of remembering how the reduction works is
+-- "swap and drop". First we swap bound variable in the lambda body with
+-- the expression the lambda is being applied to and then drop the
+-- bound variable in the lambda binder such as λx.
+--
+-- A good online playground to experiment with β-reductions is
+-- https://capra.cs.cornell.edu/lambdalab/
+--
+-- -- --  β-equivalence.
+-- Little aside here. β-reduction gives rise to another notion called β-equivalence.
+-- we say that the  terms  `(λx : τ. e) v` and `e{v/x}` are β-equivalent.
+-- The notion captures the idea that the terms are the same under our
+-- β-reduction step.
+--
 
 
 
@@ -367,159 +373,75 @@ def x := jsx%{<b>You can use {...htmlLetters} in Lean {.text s!"{1 + 3}"}!<hr/><
 -- T-APP ___________________________________  The type for an application of a lambda abstraction
 --                 Γ ⊢ e1 e2 : τ'             is the return type of the lambda.
 --
---
---
-
---#check `[Expr| "x" * "y"]  -- mul
--- Expr.mul (Expr.symbol "x") (Expr.symbol "y")
-
---#check `[Expr| "x" + "y"]  -- add
----- Expr.add (Expr.symbol "x") (Expr.symbol "y")
---
---#check `[Expr| "x" + 20]  -- symbol + int
----- Expr.add (Expr.symbol "x") (Expr.int 20)
---
---#check `[Expr| "x" + "y" * "z"]  -- precedence
----- Expr.add (Expr.symbol "x") (Expr.mul (Expr.symbol "y") (Expr.symbol "z"))
---
---#check `[Expr| "x" * "y" + "z"]  -- precedence
----- Expr.add (Expr.mul (Expr.symbol "x") (Expr.symbol "y")) (Expr.symbol "z")
---
---#check `[Expr| ("x" + "y") * "z"]  -- parentheses
 
 
+-- This function is our typechecker. Note that the variable called `ctx` represents our
+-- typing context which was denoted as the symbol capital gamma in the typing rules Γ.
+-- ctx is just a stack that stores the name and type of a bound variable. We use a stack to sidestep
+-- the need to worry about variable name shadowing.
+def Expr.typeCheck (ctx: Array (String × Typ)) (e : Expr) : Except String Typ :=
+  match ctx, e with
+  -- Int such as `1` is a literal value so we are done
+  --
+  -- T-Int ___________ The type of an integer is int.
+  --       Γ ⊢ n : int
+  | _ctx, Expr.int _ => Except.ok Typ.int
+  -- Unit, the value `()` is a literal value so we are done.
+  --
+  -- T-Unit ----------------  The type of () is unit.
+  --          Γ ⊢ () : unit
+  | _ctx, Expr.unit => Except.ok Typ.unit
+  -- To get the type of variables such as "x" just look them up in the typing context Γ.
+  --         x : τ ∈ Γ
+  -- T-Var ______________ The type of a variable is given by looking up the context Γ.
+  --         Γ ⊢ x : τ
+  | ctx, Expr.var varName => match ctx.find? (·.fst == varName) with
+    | none => Except.error $ String.join ["Unbound variable: ", varName]
+    | some varType => Except.ok varType.snd
+  --          Γ, x : τ ⊢ e : τ'
+  -- T-Abs ------------------------  The type of a lambda abstraction is an arrow from arg type to
+  --        Γ ⊢ λx : τ. e : τ → τ'.  return type - function definition.
+  | ctx, Expr.lambda argType argName body => do
+     let newCtx := ctx.push $ Prod.mk argName argType
+     -- Recursively call the typechecker on the return value to get its type
+     let returnType ← Expr.typeCheck newCtx body
+     Except.ok $ Typ.arrow argType returnType
+  --        Γ ⊢ e1 : τ → τ'     Γ ⊢ e2 : τ
+  -- T-APP _________________________________  The type for an application of a lambda abstraction
+  --               Γ ⊢ e1 e2 : τ'            is the return type of the lambda.
+  | ctx, Expr.app e1 e2 => do
+    let e1Type ← Expr.typeCheck ctx e1
+    match e1Type with
+      | Typ.arrow argType returnType => do
+          let e2Type: Typ  ←  Expr.typeCheck ctx e2
+          match argType == e2Type with
+           | false => Except.error $ String.join ["lambda takes ", toString argType, " as an arg, but received ", toString e2Type]
+           | true => Except.ok returnType
+      | notALambda => Except.error $ String.join ["Can only apply lambdas but was given a ", toString notALambda]
 
--- There is only one operation in λ-calculus:  β-reduction
--- A β-reduction occurs when you have a λ abstraction applied to another λ term.
--- Here’s how to perform a β-reduction. Remove the initial λ and its parameter.
--- Then, in the body of that function, replace all occurrences of that variable with the argument. So, any variable that was bound the that lambda gets replaced.
---
--- We will use "normal order reduction" which says that the leftmost, outermost reduction is performed first.
---(λx.x((λy.y)x))((λa.a)(λb.b))
--- In this case, the λx is applied first.
-def eval : int := sorry
 
 
--- Now we want to prove that our typechecker is sound. Type soundness is also known as "type safety".
--- You may have heard the words, "that language is type safe" before.
---
--- To understand Type Soundness, think about a typesystem as making an prediction about
--- runtime behaviour. A typechecker being "sound" means that this prediction about a program is right.
--- A proof of soundness for a typechecker is a guarantee the prediction is right. Why is a typechecker making
--- a prediction? Well remember typecheckers don't actually run the program. Unlike interpreters that actually run
--- programs, typecheckers don't loop many times over expressions instead just stepping over expressions in the program AST once.
--- So there is plenty of scope in practice for a typechecker to get the prediction wrong and to wrongly infer
--- say that an expression will be of type Int when at runtime something happens that means the value
--- ends up having type Bool.
---
--- So proving type soundness is about proving that our typechecker always gets it right when making
--- predictions about the type of a value at runtime.
---
--- There are two main approaches to defining type soundness, syntactic and semantic.
--- Syntactic type soundness only tells us about the predictions for well-typed programs. `true +1` for example
--- is a program that is not well typed and hence would be considered completely out of scope when considering
--- syntactic type soundness.
+#eval! do
+  match Expr.typeCheck (Array.empty) (`[Expr| λ "x" : Int . 1]) with
+  | .ok a      => IO.println a
+  | .error _   => IO.println "error"
 
--- What if we wanted to reason about the typechecker predictions on programs that arent well typed like `true + 1`, don't we get any
--- Then you would want to look at the idea of semantic type soundness. This approach is more fruitful in languages like
--- Rust where you have a mixture of safe and unsafe code where the unsafe code could be not well-typed. Some
--- researchers even argue that now is the time to start favouring semantic type soundness, even though its idea
--- that goes back to Milner in 1978.
---
--- Let's prove that the typechecker for our language has syntactic type soundness since its conceptually simple for now.
--- To prove syntatic type soundness we need to show that our typechecker
--- satisfies two properties called progress and preservation.
---
--- Here are the lemmas for both properies.
---
--- --- First main Lemma - Progress: · ⊢ e : τ, then val(e) ∨ ∃e'.e ↦ e'
---
--- Progress says that our typechecker doesn't get stuck. Progress, means We will never on a well typed program hit `42 + true`. The progress lemma says
--- that if `e` is a well-typed expression then either `e` is
--- a literal value and we are done, or e is not a literal value and our typechecker can
--- take another well-defined step to evaluate its type.
+#eval! do
+  match Expr.typeCheck (Array.empty) (`[Expr| λ "x" : Int . λ "y" : Int. 2 ]) with
+  | .ok a      => IO.println a
+  | .error _   => IO.println "error"
 
--- On the other hand if we had a program that was not well-typed such as`(λx: Int. x) true`. What does the
--- progress lemma say? Nothing actually. Look at the beginning of the progress lemma
---
--- `if `e` is a well-typed expression.`
---
--- So the lemma doesn't apply to expressions like `true + 1` that are not well typed. The typechecker is stuck on nonsensical
--- expressions like these for good reason. When we talk of progress we are talking about progress on well-typed expressions.
--- It doesn't make sense to talk about progress on non well-typed expressions as a correct typechecker will inevitably hit
--- a point where it gets stuck, because there isn't a valid typing rule to apply such as for the case of `true + 1`.
---
--- Outline of steps of the proof for progress
---
---1. inversion lemma for typing relation
---
---    Lemmas: (double check these are typed up correctly from https://web.engr.oregonstate.edu/~huanlian/teaching/PL/lec-8-substitution-typability.pdf)
---    1.1. If  `Γ ⊢ true : R, then R = Bool.
---    1.2. If  `Γ ⊢ false : R, then R = Bool.
---    1.3. If  `Γ ⊢ if t1 then t2 else t3 : R, then `Γ ⊢ t1 : Bool and
---           `Γ ⊢ t2, t3 : R.
---    1.4. If  `Γ ⊢ x : R, then `x : R ∈ Γ
---    1.5. If  `Γ ⊢ x:T1.t2 : R, then R = T1 → R2 for some R2 with
---        , x:T1 `Γ ⊢ t2 : R2.
---    1.6. If  `Γ ⊢ t1 t2 : R, then there is some type T11 such that
---     `Γ ⊢ t1 : T11 → R and  `Γ ⊢ t2 : T11.
---
---2.  canonical forms lemma
---
---Lemmas:
---2.1. If v is a value of type Bool, then v is either true or false.
---2.2. If v is a value of type T1→ T2, then v has the form x:T1.t2
---
---3.  Progress theorem
---    Theorem: Suppose t is a closed, well-typed term (that is, `Γ ⊢ t : T
---    for some T). Then either t is a value or else there is some t' with
---    t → t'.
---
---
---
--- ---- Second main Lemma - Preservation: if · ⊢ e : τ and e ↦ e' then · ⊢ e': τ
---
--- Preservation says our typechecker when working through a well typed expression shouldn't
--- ever change the type of value after reducing it.
---
--- So preservation in the example reduction below means the type
--- of the expression in the same in each step.
---
---   (λx. λs. x) (λk. 1) 2
---  → (λs. λk. 1) 2
---  → λk. 1
---
---
---
--- Outline of steps of proof for preservation:
---1 Weakening
---
---Weakening tells us that we can add assumptions to the context
---without losing any true typing statements.
---
---Lemma: If  `Γ ⊢ t : T and x ∉ dom(Γ), then Γ, x:S ⊢ t : T.
---
---2. Permutation
---
---Permutation tells us that the order of assumptions in (the context) Γ
---does not matter.
---
---Lemma: If `Γ ⊢ t : T and Δ is a permutation of Γ, then  `Δ ⊢ t : T`
---
---3. Substitution preserves types - the "Substitution Lemma"
---
---Says types are preserved under substitition.
---
---Lemma: If `Γ, x : S ⊢ t : T and Γ ⊢ s : S, then Γ ⊢ [x ↦ s]t : T`
---
---Proof: By induction on the depth of a derivation of
---`Γ, x:S ⊢ t : T`. Proceed by cases on the final typing rule used in
---the derivation.
---
---See rest of outline of proof at `https://web.engr.oregonstate.edu/~huanlian/teaching/PL/lec-8-substitution-typability.pdf`
---
---4. Reduction preserves types (i.e., preservation)
---
--- Together these lemmas combined prove theorem 3, which says our typechecker is syntactically sound.
--- That is the typechecker nevers arrive at a stuck state with a bad type given a program is well-typed.
--- 3.  Progress & Preservation ⇒ Type Soundness (Aka Type-Safety)
+#eval! do
+  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int . "x") 1]) with
+  | .ok a      => IO.println a
+  | .error _   => IO.println "error"
+
+#eval! do
+  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int -> Int . "x") 1]) with
+  | .ok a      => IO.println a
+  | .error b   => IO.println b
+
+#eval! do
+  match Expr.typeCheck (Array.empty) (`[Expr| (λ "x" : Int -> Int . "x")  (λ "y" : Int . 3)]) with
+  | .ok a      => IO.println a
+  | .error b   => IO.println b
