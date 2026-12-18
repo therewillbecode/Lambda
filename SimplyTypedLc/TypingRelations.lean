@@ -235,8 +235,12 @@ def betaReduce (e: Expr) : Expr := match e with
   | .unit => Expr.unit
   | .int n => .int n
   | .var argName => .var argName
-  | .lambda argType argName body => sorry
-  | .app e1 e2 => sorry
+  | .lambda argType argName body =>
+    --A lambda is in "normal form when the body can no longer be reduced.
+    .lambda argType argName $ betaReduce body
+  | .app (Expr.lambda _argType argName body) e2 =>
+     substituteVar body argName e2
+  | .app e1 e2 => .app (betaReduce e1) (betaReduce e2)
 
 
 
