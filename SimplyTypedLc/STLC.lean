@@ -29,7 +29,6 @@ def typToString (typ: Typ) :=
 instance : ToString Typ where
   toString typ := typToString typ
 
-
 -- Here is the grammar for STLC expressions `e`
 -- e ::= x | λx : τ. e | e1 e2 | n | ()
 inductive Expr : Type
@@ -96,83 +95,6 @@ macro_rules
 
 
 
--- Takes an expression and swaps out any vars of the given name for the target
--- expression in the body of any lambdas in the expression.
--- So for example:
--- substituteVar (λa. λb. a) "a" 1 = (λa. λb. 1)
-def substituteVar (expr: Expr) (varName: String) (newExpr: Expr) : Expr := match expr with
-  | Expr.unit => .unit
-  | .int n => .int n
-  | .var varName' => if varName' == varName then newExpr else .var varName'
-  | .lambda argType argName body =>
-      .lambda argType argName $ substituteVar body varName newExpr
-  | .app e1 e2 => .app (substituteVar e1 varName newExpr) (substituteVar e2 varName newExpr)
-
--- rename (λa. λb. a) "a" "c" = (λc. λb. c)
-def renameVar (oldVarName: String) (newVarName: String) (expr: Expr) : Expr := sorry
-
-
-def betaReduce (e: Expr) : Expr := match e with
-  | .unit => Expr.unit
-  | .int n => .int n
-  | .var argName => .var argName
-  | .lambda argType argName body =>
-  -- Note that a lambda is in "normal form when the body can no longer be reduced.
-    .lambda argType argName $ betaReduce body
-  | .app (Expr.lambda _argType argName body) e2 =>
-     substituteVar body argName e2
-  | .app e1 e2 => .app (betaReduce e1) (betaReduce e2)
-
--- Simple optimisation for our interpeter
--- Replace applications of the identity lambda with the
--- expression we are applying it to.
---
--- For example `λ "x" : Int . "x" 1` becomes `1`.
-def optimiseId (e: Expr) : Expr := match e with
-  | .unit => Expr.unit
-  | i@(.int _) => i
-  | v@(.var _) => v
-  | l@(.lambda _ _ _) => l
-  | originalExp@(.app (Expr.lambda _argType argName body) e2) =>
-     if body == Expr.var argName -- is this the identity lambda?
-     then e2 -- replace with body
-     else originalExp -- otherwise don't change anything
-  | a@(.app _ _) => a
-
-#eval! optimiseId (`[Expr| (λ "x" : Int . "x") 1])
-#eval! optimiseId (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
-#eval! optimiseId (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
-
--- Now lets prove that the optimisation doesn't change the
--- result of beta-reduction.
-theorem reduceEqReduceWithOptimiseId (e: Expr) :
-   optimiseId e = betaReduce (optimiseId e) → Prop := by
-  sorry
-
--- Assumption is that the original program is well-typed.
-theorem optimiseIdDoesntChangeTypeOfProgram (e: Expr) (ExprHasType e ) := by
-
-
--- Todo optimise for performance - dont call twice like that.
-def fullyReduce (e: Expr) : Expr :=
-  if e == betaReduce e then e else fullyReduce $ betaReduce e
-
-
-#eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.int 1)
-#eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.lambda .int "y" $ .int 1)
-#eval! substituteVar (`[Expr| λ "x" : Int. λ "y" : Int. "y"]) "y" (Expr.int 1)
-#eval! substituteVar (`[Expr| λ "b" : Int. λ "y" : Int. "y"]) "y" (Expr.var "a")
-#eval! substituteVar (`[Expr| (λ "b" : Int.  λ "y" : Int.  "b") 2]) "b" (Expr.int 3)
-
-
-#eval! betaReduce (`[Expr| (λ "x" : Int . "x") 1])
-#eval! betaReduce (`[Expr| (λ "x" : Int . "x")])
--- Gets the lambda into normal form by beta reducing the body
-#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "y" : Int. "y") 1)])
-#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1))])
-#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1) 2)])
-
-
 -- Operational semantics.
 --
 -- The operational semantics of our language formally describe the steps
@@ -229,6 +151,72 @@ def fullyReduce (e: Expr) : Expr :=
 -- The notion captures the idea that the terms are the same under our
 -- β-reduction step.
 --
+
+-- Takes an expression and swaps out any vars of the given name for the target
+-- expression in the body of any lambdas in the expression.
+-- So for example:
+-- substituteVar (λa. λb. a) "a" 1 = (λa. λb. 1)
+def substituteVar (expr: Expr) (varName: String) (newExpr: Expr) : Expr := match expr with
+  | Expr.unit => .unit
+  | .int n => .int n
+  | .var varName' => if varName' == varName then newExpr else .var varName'
+  | .lambda argType argName body =>
+      .lambda argType argName $ substituteVar body varName newExpr
+  | .app e1 e2 => .app (substituteVar e1 varName newExpr) (substituteVar e2 varName newExpr)
+
+
+def betaReduce (e: Expr) : Expr := match e with
+  | .unit => Expr.unit
+  | .int n => .int n
+  | .var argName => .var argName
+  | .lambda argType argName body =>
+  -- Note that a lambda is in "normal form when the body can no longer be reduced.
+    .lambda argType argName $ betaReduce body
+  | .app (Expr.lambda _argType argName body) e2 =>
+     substituteVar body argName e2
+  | .app e1 e2 => .app (betaReduce e1) (betaReduce e2)
+
+-- Simple optimisation for our interpeter
+-- Replace applications of the identity lambda with the
+-- expression we are applying it to.
+--
+-- For example `λ "x" : Int . "x" 1` becomes `1`.
+def optimiseId (e: Expr) : Expr := match e with
+  | .unit => Expr.unit
+  | i@(.int _) => i
+  | v@(.var _) => v
+  | l@(.lambda _ _ _) => l
+  | originalExp@(.app (Expr.lambda _argType argName body) e2) =>
+     if body == Expr.var argName -- is this the identity lambda?
+     then e2 -- replace with body
+     else originalExp -- otherwise don't change anything
+  | a@(.app _ _) => a
+
+#eval! optimiseId (`[Expr| (λ "x" : Int . "x") 1])
+#eval! optimiseId (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
+#eval! optimiseId (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
+
+
+-- Todo optimise for performance - dont call twice like that.
+--def fullyReduce (e: Expr) : Expr :=
+--  if e == betaReduce e then e else fullyReduce $ betaReduce e
+
+
+#eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.int 1)
+#eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.lambda .int "y" $ .int 1)
+#eval! substituteVar (`[Expr| λ "x" : Int. λ "y" : Int. "y"]) "y" (Expr.int 1)
+#eval! substituteVar (`[Expr| λ "b" : Int. λ "y" : Int. "y"]) "y" (Expr.var "a")
+#eval! substituteVar (`[Expr| (λ "b" : Int.  λ "y" : Int.  "b") 2]) "b" (Expr.int 3)
+
+
+#eval! betaReduce (`[Expr| (λ "x" : Int . "x") 1])
+#eval! betaReduce (`[Expr| (λ "x" : Int . "x")])
+-- Gets the lambda into normal form by beta reducing the body
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "y" : Int. "y") 1)])
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1))])
+#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1) 2)])
+
+
 
 
 
@@ -407,7 +395,7 @@ def fullyReduce (e: Expr) : Expr :=
 --
 
 
--- This function is our typechecker. Note that the variable called `ctx` represents our
+-- Note that the variable called `ctx` represents our
 -- typing context which was denoted as the symbol capital gamma in the typing rules Γ.
 -- ctx is just a stack that stores the name and type of a bound variable. We use a stack to sidestep
 -- the need to worry about variable name shadowing.

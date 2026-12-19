@@ -9,7 +9,3 @@ name = "SimplyTypedLc"
 name = "simply-typed-lc"
 root = "Main"
 
-[[require]]
-name = "proofwidgets"
-scope = "leanprover-community"
-rev = "v0.0.124"
