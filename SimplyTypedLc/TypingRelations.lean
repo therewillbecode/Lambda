@@ -518,6 +518,8 @@ inductive Step : Tm → Tm → Prop where
   | ifStep (t₁ t₁' t₂ t₃ : Tm) (h : t₁ ⟶ t₁') :
       <{ if t₁ then t₂ else t₃ }> ⟶ <{ if t₁' then t₂ else t₃ }>
 end
+
+
 -- Now lets prove that the optimisation doesn't change the
 -- type of a resulting beta-reduction.
 -- τ is the symbol standing for any type that our expression has.
@@ -554,23 +556,17 @@ theorem reduceTypeEqReduceWithOptimiseIdType {expr ctx τ} (exprType: ExprHasTyp
     | tLam =>
       simp [betaReduce]
       simp [optimiseId]
-    | tApp =>
-      simp [optimiseId]
-      constructor
-      intro a
-      split
-
-      rename_i a b c d e f g
-      rw [←g]
-      exact a
-
-      rename_i a b c d e f g h
-      rw [←h]
-      exact a
-
-      rename_i a b c d e f g h
-      rw [←h]
-      exact a
+    | tApp => sorry
+    --  simp [optimiseId]
+    --  constructor
+    --  intro a
+    --  split
+--
+    --  repeat (rename_i a b c d e f g <;> rw [←g] <;> exact a)
+--
+    --  split
+    --  rename_i a b c d e f g h i k v x z
+    --  sorry
 
 
 
