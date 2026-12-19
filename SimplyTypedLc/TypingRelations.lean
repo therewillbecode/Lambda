@@ -103,6 +103,12 @@ inductive ExprHasType : Ctx → Expr → Typ → Prop where
   --       Γ ⊢ n : int
   | tInt  (ctx : Ctx) (i : Int)
     : ExprHasType ctx (.int i) Typ.int
+  -- Next up is the type for the unit expression: `()`.
+  --
+  -- T-Unit ----------------  The type of () is unit.
+  --          Γ ⊢ () : unit
+  | tUnit  (ctx : Ctx) (u : Unit)
+    : ExprHasType ctx (.unit) Typ.unit
   -- Now we have the typing rule for variables that are accessed from
   -- the typing context: Γ.
   --         x : τ ∈ Γ
@@ -137,9 +143,6 @@ theorem canonical_int {Γ : Ctx} {e : Expr} (ht : ExprHasType Γ e .int) (hv : V
     cases hv
     exact ⟨_, rfl⟩
     obtain ⟨a,v⟩ := ht
-
-
-
 
 
 -- Operational semantics.
@@ -257,15 +260,15 @@ def betaReduce (e: Expr) : Expr := match e with
 
 
 
-inductive Step : Expr → Expr → Prop where
-  | appL (e₁ e₁' e₂ : Expr)
-  -- give a proof that e₁ reduces ("step") to e₁'
-  -- and you get back a proof that  (.app e₁ e₂) steps to (.app e₁' e₂)
-    : Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
-  | appR (v₁ e₂ e₂' : Expr)
-    : Value v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
-  | appAbs  (τ : Ty)  (body v₂ : Expr)
-    : Value v₂ → Step (.app (.lambda  τ body) v₂) (substituteVar  v₂ body)
+--inductive Step : Expr → Expr → Prop where
+--  | appL (e₁ e₁' e₂ : Expr)
+--  -- give a proof that e₁ reduces ("step") to e₁'
+--  -- and you get back a proof that  (.app e₁ e₂) steps to (.app e₁' e₂)
+--    : Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
+--  | appR (v₁ e₂ e₂' : Expr)
+--    : Value v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
+--  | appAbs  (τ : Ty)  (body v₂ : Expr)
+--    : Value v₂ → Step (.app (.lambda  τ argName body) v₂) (substituteVar arg v₂ body)
 
 -- this formalises the operational semantics of STLC
 --The inductive type step below describes a single step of computation in
@@ -446,12 +449,125 @@ def optimiseId (e: Expr) : Expr := match e with
 #eval! optimiseId (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
 #eval! optimiseId (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
 
+
+-- I didn't write this I copy pasted and modified this from lecture notes of a course
+-- from here: https://github.com/kmicinski/cis352-s27/blob/main/lecture-projects/stlc-lean/STLC/Semantics.lean
+-- This formalises our small-step operational semantics of our language.
+-- It says give me an expression1 and an `expression2 = betaReduce expression1function`
+-- and Lean wil give you back a proof that expression2 really is the next step
+-- after expression 1.
+--inductive Step : Expr → Expr → Prop where
+--  | appL    (e₁ e₁' e₂ : Expr)
+--  -- TODO figure out how this works?
+--    : Step e₁ e₁' → Step (.app e₁ e₂) (.app e₁' e₂)
+--  | appR    (v₁ e₂ e₂' : Expr)
+--  -- TODO figure out how this works?
+--    : Value v₁ → Step e₂ e₂' → Step (.app v₁ e₂) (.app v₁ e₂')
+--  | appAbs  (τ : Typ) (body v₂ : Expr)
+--    : Value v₂ → Step (.app (.lambda τ argName body) v₂) (substituteVar varName newExpr body)
+  --| varVal  (v₁ e₂ : Expr)
+  --  : Value v₁ → Step (.letE v₁ e₂) (subst 0 v₁ e₂)
+
+
+-- Lets do some examples of applying the typing rules we formalised with ExprHasType
+-- to prove that given expressions have a given type.
+
+-- Expression 1 has type Int.
+example : ExprHasType ctx (Expr.int 1) (Typ.int) := by
+  apply ExprHasType.tInt
+
+-- Expression (λx : Int. 1) has type Int → Int
+example : ExprHasType ctx (Expr.lambda Typ.int argName (Expr.int 1)) (Typ.arrow .int .int) := by
+  apply ExprHasType.tLam
+  apply ExprHasType.tInt
+
+-- Expression (λx : τ. 1) has type τ → Int
+example : ExprHasType ctx (Expr.lambda τ argName (Expr.int 1)) (Typ.arrow τ .int) := by
+  apply ExprHasType.tLam
+  apply ExprHasType.tInt
+
+
+-- small-step operational semantics for our language
+--      v.IsValue
+------------------------ (appAbs)
+--(λx:T. t) v ⟶ [x:=v]t
+--
+--         t₁ ⟶ t₁'
+-----------------------  (app1)
+--      t₁ t₂ ⟶ t₁' t₂
+--
+--     v.IsValue
+--         t₂ ⟶ t₂'
+-----------------------  (app2)
+--      v₁ t₂ ⟶ v₁ t₂'
+--
+-- Now lets formalise these rules like we did for the typing rules before with ExprHasType.
+local notation:40 t:41 " ⟶ " t':41 => Step t t'
+
+inductive Step : Tm → Tm → Prop where
+  | appAbs (x : String) (τ : Ty) (t v : Tm) (hv : v.IsValue) :
+      <{ (λ x : τ . t) v }> ⟶ <{ [x := v] t }>
+  | app1 (t₁ t₁' t₂ : Tm) (h : t₁ ⟶ t₁') :
+      <{ t₁ t₂ }> ⟶ <{ t₁' t₂ }>
+  | app2 (v₁ t₂ t₂' : Tm) (hv : v₁.IsValue) (h : t₂ ⟶ t₂') :
+      <{ v₁ t₂ }> ⟶ <{ v₁ t₂' }>
+  | ifTrue (t₁ t₂ : Tm) :
+      <{ if true then t₁ else t₂ }> ⟶ t₁
+  | ifFalse (t₁ t₂ : Tm) :
+      <{ if false then t₁ else t₂ }> ⟶ t₂
+  | ifStep (t₁ t₁' t₂ t₃ : Tm) (h : t₁ ⟶ t₁') :
+      <{ if t₁ then t₂ else t₃ }> ⟶ <{ if t₁' then t₂ else t₃ }>
+end
 -- Now lets prove that the optimisation doesn't change the
--- result of beta-reduction.
+-- type of a resulting beta-reduction.
 -- τ is the symbol standing for any type that our expression has.
-theorem reduceEqReduceWithOptimiseId {expr ctx τ} (eHasType: ExprHasType ctx expr τ) :
-   ExprHasType ctx (optimiseId expr) τ = ExprHasType ctx (betaReduce (optimiseId expr)) τ  := by
-  sorry
+theorem reduceTypeEqReduceWithOptimiseIdType {expr ctx τ} (exprType: ExprHasType ctx expr τ) :
+   ExprHasType ctx (betaReduce expr) τ = ExprHasType ctx (optimiseId (betaReduce expr)) τ  := by
+  cases exprType with -- look at every possible type the original expression can have.
+    -- Start with Int. `tInt` is a constructor from the type `ExprHasType`.
+    -- so having this value is a proof that the given expression is actually of type Int.
+    -- thats why we aren't pattern matching on Int which is a contstructor of `Expr`.
+    -- Because right now we are in proof land not value land. So we are pattern matching on
+    -- the proofs of the expression having different types. We are not pattern matching on the
+    -- actual value of the type which would be the constructor Expr.Int
+    | tInt =>
+    -- So in this case and because of our assumption
+    -- here (exprType: ExprHasType ctx expr τ) whose value is the proof that
+    -- expr has type τ which now we are in the case τ has become Typ.int.
+    -- So now by assumption and because of the case were are in we have a
+    -- `tInt` constructor that wraps the original beta reduced value `(betaReduce expr)`.
+    -- To complete the goal in this case we need to prove that
+    -- `(optimiseId (betaReduce expr))` will also have type `Typ.Int`.
+    -- How do we do this?
+    -- We need to call `ExprHasType ctx expr Typ.Int`
+    -- on the expression `(optimiseId (betaReduce expr))` and if this is true then
+    --`ExprHasType ctx expr Typ.Int` will give us back a constructor `iInt` which will
+    -- prove our goal by showing that indeed `(optimiseId (betaReduce expr))` does have type int.
+      simp [betaReduce]
+      simp [optimiseId]
+    | tUnit =>
+      simp [betaReduce]
+      simp [optimiseId]
+    | tVar  =>
+      simp [betaReduce]
+      simp [optimiseId]
+    | tLam =>
+      simp [betaReduce]
+      simp [optimiseId]
+    | tApp =>
+      simp [optimiseId]
+      constructor
+      intro a
+      split
+      . rename_i a
+        rw [←g]
+        exact a
+
+
+
+
+      --exact ExprHasType ctx expr Typ.Int
+
 
 -- Assumption is that the original program is well-typed.
 theorem optimiseIdDoesntChangeTypeOfProgram (e: Expr) (ExprHasType e ) := by
