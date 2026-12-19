@@ -127,7 +127,7 @@ def betaReduce (e: Expr) : Expr := match e with
 -- expression we are applying it to.
 --
 -- For example `λ "x" : Int . "x" 1` becomes `1`.
-def optimiseIdentity (e: Expr) : Expr := match e with
+def optimiseId (e: Expr) : Expr := match e with
   | .unit => Expr.unit
   | i@(.int _) => i
   | v@(.var _) => v
@@ -138,9 +138,13 @@ def optimiseIdentity (e: Expr) : Expr := match e with
      else originalExp -- otherwise don't change anything
   | a@(.app _ _) => a
 
-#eval! optimiseIdentity (`[Expr| (λ "x" : Int . "x") 1])
-#eval! optimiseIdentity (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
-#eval! optimiseIdentity (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
+#eval! optimiseId (`[Expr| (λ "x" : Int . "x") 1])
+#eval! optimiseId (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
+#eval! optimiseId (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
+
+-- Now lets prove that the optimisation doesn't change the
+-- result of beta-reduction.
+theorem reduceEqReduceWithOptimiseId
 
 -- Todo optimise for performance - dont call twice like that.
 def fullyReduce (e: Expr) : Expr :=
