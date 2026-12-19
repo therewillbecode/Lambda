@@ -487,6 +487,26 @@ example : ExprHasType ctx (Expr.lambda τ argName (Expr.int 1)) (Typ.arrow τ .i
   apply ExprHasType.tInt
 
 
+
+-- Now lets prove that the optimisation doesn't change the
+-- type of a resulting beta-reduction.
+-- τ is the symbol standing for any type that our expression has.
+theorem optimiseIdDoesntChangeType {expr ctx τ} (exprType: ExprHasType ctx expr τ) :
+   ExprHasType ctx expr τ = ExprHasType ctx (optimiseId expr) τ  := by
+   simp [optimiseId]
+   split
+   repeat constructor <;> intro a <;> exact a
+   constructor
+   intro a
+   split
+   rename_i b c d e f g
+
+
+
+   exact exprType
+
+
+
 -- small-step operational semantics for our language
 --      v.IsValue
 ------------------------ (appAbs)
