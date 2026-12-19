@@ -38,7 +38,7 @@ inductive Expr : Type
   | var : String → Expr
   | lambda : Typ → String → Expr → Expr  -- λx : τ. e
   | app : Expr → Expr → Expr -- lambda application
-
+deriving instance BEq for Expr
 
 def exprToString (expr: Expr) :=
  match expr with
@@ -110,20 +110,41 @@ def substituteVar (expr: Expr) (varName: String) (newExpr: Expr) : Expr := match
 -- rename (λa. λb. a) "a" "c" = (λc. λb. c)
 def renameVar (oldVarName: String) (newVarName: String) (expr: Expr) : Expr := sorry
 
--- Returns None if the expression is already in normalised form
--- "normalised form" means cannot be reduced further.
--- TODO - Rename variables when needed for example
--- For example (λx.xx)(λx.x) becomes something like (λx.xx)(λy.y) or (λx.xx)(λx'.x')
+
 def betaReduce (e: Expr) : Expr := match e with
   | .unit => Expr.unit
   | .int n => .int n
   | .var argName => .var argName
   | .lambda argType argName body =>
-    --A lambda is in "normal form when the body can no longer be reduced.
+  -- Note that a lambda is in "normal form when the body can no longer be reduced.
     .lambda argType argName $ betaReduce body
   | .app (Expr.lambda _argType argName body) e2 =>
      substituteVar body argName e2
   | .app e1 e2 => .app (betaReduce e1) (betaReduce e2)
+
+-- Simple optimisation for our interpeter
+-- Replace applications of the identity lambda with the
+-- expression we are applying it to.
+--
+-- For example `λ "x" : Int . "x" 1` becomes `1`.
+def optimiseIdentity (e: Expr) : Expr := match e with
+  | .unit => Expr.unit
+  | i@(.int _) => i
+  | v@(.var _) => v
+  | l@(.lambda _ _ _) => l
+  | originalExp@(.app (Expr.lambda _argType argName body) e2) =>
+     if body == Expr.var argName -- is this the identity lambda?
+     then e2 -- replace with body
+     else originalExp -- otherwise don't change anything
+  | a@(.app _ _) => a
+
+#eval! optimiseIdentity (`[Expr| (λ "x" : Int . "x") 1])
+#eval! optimiseIdentity (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
+#eval! optimiseIdentity (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
+
+-- Todo optimise for performance - dont call twice like that.
+def fullyReduce (e: Expr) : Expr :=
+  if e == betaReduce e then e else fullyReduce $ betaReduce e
 
 
 #eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.int 1)
