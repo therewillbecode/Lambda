@@ -559,9 +559,22 @@ theorem reduceTypeEqReduceWithOptimiseIdType {expr ctx τ} (exprType: ExprHasTyp
       constructor
       intro a
       split
-      . rename_i a
-        rw [←g]
-        exact a
+
+      rename_i a b c d e f g
+      rw [←g]
+      exact a
+
+      rename_i a b c d e f g h
+      rw [←h]
+      exact a
+
+      rename_i a b c d e f g h
+      rw [←h]
+      exact a
+
+
+
+
 
 
 
