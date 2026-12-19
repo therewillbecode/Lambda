@@ -95,6 +95,7 @@ macro_rules
 #check `[Expr| (λ "x" : Int . 1) 2] -- (Expr.lambda Typ.int "x" (Expr.int 1)).app (Expr.int 2) : Expr
 
 
+
 -- Takes an expression and swaps out any vars of the given name for the target
 -- expression in the body of any lambdas in the expression.
 -- So for example:
@@ -144,7 +145,13 @@ def optimiseId (e: Expr) : Expr := match e with
 
 -- Now lets prove that the optimisation doesn't change the
 -- result of beta-reduction.
-theorem reduceEqReduceWithOptimiseId
+theorem reduceEqReduceWithOptimiseId (e: Expr) :
+   optimiseId e = betaReduce (optimiseId e) → Prop := by
+  sorry
+
+-- Assumption is that the original program is well-typed.
+theorem optimiseIdDoesntChangeTypeOfProgram (e: Expr) (ExprHasType e ) := by
+
 
 -- Todo optimise for performance - dont call twice like that.
 def fullyReduce (e: Expr) : Expr :=

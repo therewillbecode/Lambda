@@ -41,6 +41,7 @@ inductive Expr : Type
   -- λx : τ. e -- called a "lambda abstraction". Its just a unary function.
   | lambda : Typ → String → Expr → Expr
   | app : Expr → Expr → Expr -- application
+deriving instance BEq for Expr
 
 def exprToString (expr: Expr) :=
  match expr with
@@ -422,6 +423,38 @@ def Expr.typeCheck (ctx: Ctx) (e : Expr) : Except String Typ :=
            | false => Except.error $ String.join ["lambda takes ", toString argType, " as an arg, but received ", toString e2Type]
            | true => Except.ok returnType
       | notALambda => Except.error $ String.join ["Can only apply lambdas but was given a ", toString notALambda]
+
+
+
+-- Simple optimisation for our interpeter
+-- Replace applications of the identity lambda with the
+-- expression we are applying it to.
+--
+-- For example `λ "x" : Int . "x" 1` becomes `1`.
+def optimiseId (e: Expr) : Expr := match e with
+  | .unit => Expr.unit
+  | i@(.int _) => i
+  | v@(.var _) => v
+  | l@(.lambda _ _ _) => l
+  | originalExp@(.app (Expr.lambda _argType argName body) e2) =>
+     if body == Expr.var argName -- is this the identity lambda?
+     then e2 -- replace with body
+     else originalExp -- otherwise don't change anything
+  | a@(.app _ _) => a
+
+#eval! optimiseId (`[Expr| (λ "x" : Int . "x") 1])
+#eval! optimiseId (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
+#eval! optimiseId (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
+
+-- Now lets prove that the optimisation doesn't change the
+-- result of beta-reduction.
+-- τ is the symbol standing for any type that our expression has.
+theorem reduceEqReduceWithOptimiseId {expr ctx τ} (eHasType: ExprHasType ctx expr τ) :
+   ExprHasType ctx (optimiseId expr) τ = ExprHasType ctx (betaReduce (optimiseId expr)) τ  := by
+  sorry
+
+-- Assumption is that the original program is well-typed.
+theorem optimiseIdDoesntChangeTypeOfProgram (e: Expr) (ExprHasType e ) := by
 
 
 -- Now we want to prove that our typechecker is sound. Type soundness is also known as "type safety".
