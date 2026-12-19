@@ -176,30 +176,9 @@ def betaReduce (e: Expr) : Expr := match e with
      substituteVar body argName e2
   | .app e1 e2 => .app (betaReduce e1) (betaReduce e2)
 
--- Simple optimisation for our interpeter
--- Replace applications of the identity lambda with the
--- expression we are applying it to.
---
--- For example `λ "x" : Int . "x" 1` becomes `1`.
-def optimiseId (e: Expr) : Expr := match e with
-  | .unit => Expr.unit
-  | i@(.int _) => i
-  | v@(.var _) => v
-  | l@(.lambda _ _ _) => l
-  | originalExp@(.app (Expr.lambda _argType argName body) e2) =>
-     if body == Expr.var argName -- is this the identity lambda?
-     then e2 -- replace with body
-     else originalExp -- otherwise don't change anything
-  | a@(.app _ _) => a
-
-#eval! optimiseId (`[Expr| (λ "x" : Int . "x") 1])
-#eval! optimiseId (`[Expr| (λ "x" : Int . "x") (λ "y" : Int . "y") ])
-#eval! optimiseId (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int . "y") ])
-
-
--- Todo optimise for performance - dont call twice like that.
---def fullyReduce (e: Expr) : Expr :=
---  if e == betaReduce e then e else fullyReduce $ betaReduce e
+partial def fullyBetaReduce (e: Expr) : Expr :=
+  let nextExpr := betaReduce e
+  if e == nextExpr then e else fullyBetaReduce nextExpr
 
 
 #eval! substituteVar (`[Expr| λ "x" : Int . "x"]) "x" (Expr.int 1)
@@ -211,13 +190,12 @@ def optimiseId (e: Expr) : Expr := match e with
 
 #eval! betaReduce (`[Expr| (λ "x" : Int . "x") 1])
 #eval! betaReduce (`[Expr| (λ "x" : Int . "x")])
--- Gets the lambda into normal form by beta reducing the body
-#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "y" : Int. "y") 1)])
-#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1))])
-#eval! betaReduce (`[Expr| (λ "x" : Int . (λ "z" : Int. (λ "y" : Int. "y") 1) 2)])
 
 
+#eval! betaReduce (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int -> Int . "y") 1 ])
+#eval! betaReduce (`[Expr| (λ "y" : Int -> Int. "y") 1 ])
 
+#eval! fullyBetaReduce (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int -> Int . "y") 1 ])
 
 
 -- Lets discuss how we figure out the correct type a value ought to have.

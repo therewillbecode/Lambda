@@ -1,16 +1,8 @@
-{"version": "1.3.0",
- "packagesDir": ".lake/packages",
- "packages":
- [{"url": "https://github.com/leanprover-community/ProofWidgets4",
-   "type": "git",
-   "subDir": null,
-   "scope": "leanprover-community",
-   "rev": "a4e31287812b336da4157acba693ada59c2db9f8",
-   "name": "proofwidgets",
-   "manifestFile": "lake-manifest.json",
-   "inputRev": "v0.0.124",
-   "inherited": false,
-   "configFile": "lakefile.lean"}],
- "name": "«simply-typed-lc»",
- "lakeDir": ".lake",
- "fixedToolchain": false}
+{
+    "version": "1.3.0",
+    "packagesDir": ".lake/packages",
+    "packages": [],
+    "name": "«Lambda»",
+    "lakeDir": ".lake",
+    "fixedToolchain": false
+}
