@@ -1,3 +1,5 @@
+import Mathlib.Tactic
+
 -- A toy language called that consists of adding natural numbers to serve
 -- as a vehicle for learning about the formalisation of small-step
 -- operational semantics.
@@ -93,10 +95,84 @@ inductive Step : Expr → Expr → Prop where
     Step (.plus (.nat n1) (.nat n2))  (.nat (n1 + n2))
    -- Second inference rule: plusLeft
   | sPlusL (e1 e1' e2 : Expr) :
-    -- e₂ ⟶ e₂' , note that the → is implication.
      Step (e1) (e1') → -- give a proof that e1 steps to e1' denoted e1 ⟶ e1'
-     Step (.plus e1 e2)  (.plus e1' e2) -- and you will get back a proof of this.
-    -- Third inference rule: plusRight
+     Step (.plus e1 e2)  (.plus e1' e2) -- and you will get back a proof that
+     -- plus e1 e2 steps to  plus e1' e2.
+  -- Third inference rule: plusRight
   | sPlusR (n1 : Nat) (e2 e2' : Expr) :
      Step (e2) (e2') →
      Step (.plus (.nat n1) (e2))  (.plus (.nat n1) e2')
+
+
+-- Some examples of us proving that one expression in our language
+-- steps to another given expression.
+
+example : Step (.plus (.nat 1) (.nat 1)) (.nat 2) := by
+  apply Step.sPlus
+
+-- Define the notion of a binary relation
+-- examples of relation are Step ⟶ which associates an expression with
+-- another expression.
+-- The multi-step variant ⟶* of Step is also a binary relation.
+def Relation (α : Type) := α → α → Prop
+
+-- expressions that cannot make progress (nothing to step to next)
+-- are are called expressions in "normal form".
+-- In the example of Step, ¬ ∃ t', R t t' says that for an expression t
+-- there does not another expression t' where Step t t'. In other words
+-- there is no possible next step from the expression t.
+def IsNormalForm {α : Type} (R : Relation α) (t : α) : Prop :=
+  ¬ ∃ t', R t t'
+
+-- Values are nats. Values are precisely the expressions which
+-- we cannot reduce any further by taking any further steps.
+-- This constructor serves as a proof that our expression is a value.
+inductive IsValue : Expr → Prop where
+  | nat (n : Nat) : IsValue (.nat n)
+
+-- Values in our language which are nats are in normal form.
+theorem value_is_nf (v : Expr)
+    (h : IsValue v) : IsNormalForm Step v := by
+    dsimp [IsNormalForm]
+    intro a
+    obtain ⟨ k, z ⟩ := a
+    obtain ⟨ s ⟩ := h
+    contradiction
+
+
+-- Theorem (Strong Progress):
+-- If t is a term, then either t is a value or else there exists a term t' such that t ⟶ t'.
+--
+-- This theorem says that according to our small step semantics an expression is either
+-- a value (nat) or expression can be stepped to another expression.
+--
+-- Proof: By induction on t.
+--
+-- Suppose t = c n. Then t is a value.
+-- Suppose t = p t₁ t₂, where (by the IH) t₁ either is a value or can step to some t₁', and where t₂ is either a value or can step to some t₂'. We must show p t₁ t₂ is either a value or steps to some t'.
+--
+-- If t₁ and t₂ are both values, then t can take a step, by plus.
+-- If t₁ is a value and t₂ can take a step, then so can t, by plusRight.
+-- If t₁ can take a step, then so can t, by plusLeft.
+--
+-- Lets formalise this proof as an exercise:
+theorem strong_progress (e : Expr) : IsValue e ∨ ∃ e', Step e e' := by
+  induction e with
+  | nat n =>
+      left ; apply IsValue.nat
+  | plus a b c d =>
+
+
+
+
+example : Step (.plus (.plus (.nat 0) (.nat 3)) (.nat 1)) (.nat 2) := by
+
+  --have a : Step (.plus (.nat 0) (.nat 3)) (.nat 3) := by
+  -- apply Step.sPlus
+--
+  --have f := Step.sPlusL
+  --specialize f (.plus (.nat 0) (.nat 3)) (.nat 3)
+--
+  --apply Step.sPlusL a
+--
+  --apply Step.sPlus
