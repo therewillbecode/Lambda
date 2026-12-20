@@ -1,13 +1,17 @@
--- The lambda calculus plus a type system is called
--- the simply-typed lambda calculus. Lets make a tiny programmming language
--- based on the simply-typed lambda calculus STLC. This language is at the
--- core of every modern functional programming language, even Lean itself.
+-- Implementation of the Simply Typed Lambda Calculus as a way of learning
+-- how to implement a typechecker. As part of this process I figured out how to
+-- read typing rules such as:
 --
--- For simplicity of evaluation of expressions in our language we will restrict
--- expressions to closed terms which means we forbid free variables
--- (variables not bound to a lambda). So `(λ x: Int. 2) a` is not an
--- allowed expression in our language because `a` is a free variable
--- and we forbid such variables that aren't introduced by a λ.
+--        Γ ⊢ e1 : τ → τ'       Γ ⊢ e2 : τ
+-- T-APP ____________________________________
+--                  Γ ⊢ e1 e2 : τ'
+--
+--  and implement these rules in code.
+--
+--
+-- The lambda calculus plus a type system is called the simply typed lambda calculus (STLC).
+-- The STLC is at core of every modern functional programming language, even Lean
+-- itself.
 import Std.Data.HashMap.Basic
 import Lean.Exception
 open Lean.Exception
@@ -50,6 +54,7 @@ def exprToString (expr: Expr) :=
 instance : ToString Expr where
   toString := exprToString
 
+-- Macros to define the terms of our language.
 declare_syntax_cat expr
 
 syntax num : expr
@@ -151,8 +156,14 @@ macro_rules
 -- The notion captures the idea that the terms are the same under our
 -- β-reduction step.
 --
+--
+-- Note that For simplicity of evaluation of expressions in our language we will restrict
+-- expressions to closed terms which means we forbid free variables
+-- (variables not bound to a lambda). So `(λ x: Int. 2) a` is not an
+-- allowed expression in our language because `a` is a free variable
+-- and we forbid such variables that aren't introduced by a λ.
 
--- Takes an expression and swaps out any vars of the given name for the target
+-- `substituteVar` Takes an expression and swaps out any vars of the given name for the target
 -- expression in the body of any lambdas in the expression.
 -- So for example:
 -- substituteVar (λa. λb. a) "a" 1 = (λa. λb. 1)
@@ -165,6 +176,8 @@ def substituteVar (expr: Expr) (varName: String) (newExpr: Expr) : Expr := match
   | .app e1 e2 => .app (substituteVar e1 varName newExpr) (substituteVar e2 varName newExpr)
 
 
+-- This is the main computation step used to step through the evaluation
+-- of programs in the STLC.
 def betaReduce (e: Expr) : Expr := match e with
   | .unit => Expr.unit
   | .int n => .int n
@@ -176,6 +189,7 @@ def betaReduce (e: Expr) : Expr := match e with
      substituteVar body argName e2
   | .app e1 e2 => .app (betaReduce e1) (betaReduce e2)
 
+-- Apply betaReduce to an expression until it can no longer be reduced further.
 partial def fullyBetaReduce (e: Expr) : Expr :=
   let nextExpr := betaReduce e
   if e == nextExpr then e else fullyBetaReduce nextExpr
