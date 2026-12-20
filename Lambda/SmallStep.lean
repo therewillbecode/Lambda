@@ -97,6 +97,6 @@ inductive Step : Expr → Expr → Prop where
      Step (e1) (e1') → -- give a proof that e1 steps to e1' denoted e1 ⟶ e1'
      Step (.plus e1 e2)  (.plus e1' e2) -- and you will get back a proof of this.
     -- Third inference rule: plusRight
-  | sPlusR (n1 n2 : Nat) (e2 e2' : Expr) :
+  | sPlusR (n1 : Nat) (e2 e2' : Expr) :
      Step (e2) (e2') →
-     Step (.plus (.nat n1) (.nat n2))  (.plus e2' e2)
+     Step (.plus (.nat n1) (e2))  (.plus (.nat n1) e2')
