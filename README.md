@@ -1,8 +1,15 @@
 # Lambda
 
-Implements the Simply Typed Lambda calculus in Lean.
+This repo holds a collection of small programming languages I have implemented with Lean in order to learn about type theory and formal verification.
 
-We can evaluate expressions in our langage at compile time through beta-reduction:
+
+## STLC -
+
+Learned how to implement a type checker from scratch.
+
+To do this I implemented the Simply Typed Lambda calculus in Lean.
+
+Here is an example of evaluating an expression in the STLC.
 
 ```lean
 #eval! fullyBetaReduce (`[Expr| (λ "x" : Int -> Int . "x") (λ "y" : Int -> Int . "y") 1 ])
@@ -17,10 +24,11 @@ And we have a working typechecker that can give use the type of an expression.
   | .ok a      => IO.println a
   | .error b   => IO.println b
 
+-- Output:
 > (Int → Int)
 ```
 
-Our typechecker will give errors for expressions that are not well-typed.
+As well as type errors when we give the type checker a program that is not well-typed.
 
 ```lean
 #eval! do
@@ -28,5 +36,11 @@ Our typechecker will give errors for expressions that are not well-typed.
   | .ok a      => IO.println a
   | .error b   => IO.println b
 
+-- Output:
 > Can only apply lambdas but was given a Int
 ```
+
+## Simple 
+
+Learned how to formalise small-step operational semantics for a tiny programming language and prove some properties about how programs written in this language run.
+
