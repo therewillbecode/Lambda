@@ -131,6 +131,7 @@ inductive IsValue : Expr → Prop where
   | nat (n : Nat) : IsValue (.nat n)
 
 -- Values in our language which are nats are in normal form.
+-- Lets formalise this proof as an exercise:
 theorem value_is_nf (v : Expr)
     (h : IsValue v) : IsNormalForm Step v := by
     dsimp [IsNormalForm]
@@ -138,6 +139,66 @@ theorem value_is_nf (v : Expr)
     obtain ⟨ k, z ⟩ := a
     obtain ⟨ s ⟩ := h
     contradiction
+
+
+def Deterministic {α : Type} (R : Relation α) : Prop :=
+  ∀ x y₁ y₂ : α, R x y₁ → R x y₂ → y₁ = y₂
+
+-- Prove as an exercise that if two expressions take a step
+-- to the same expression then those expressions must be equal.
+theorem step_deterministic : Deterministic Step := by
+  intro x y₁ y₂ h₁
+  induction h₁ generalizing y₂ with
+  | sPlus  =>
+    rename_i n1 n2
+    intro a
+    cases y₂
+    rename_i n3
+    obtain ⟨ k, z ⟩ := a
+    rfl
+    rename_i e1 e2
+    obtain ⟨ k, z ⟩ := a
+    rename_i natN1StepsToE1
+    obtain ⟨ s, x ⟩ := natN1StepsToE1
+    rename_i natN1StepsToE1
+    cases e2
+    rename_i n3
+    contradiction
+    rename_i n3 n4
+    contradiction
+  | sPlusL =>
+      rename_i e2 e1' e1 h f
+
+      intro k
+      cases y₂
+      rename_i n
+      have f' := f
+
+      specialize f $ .nat n
+      specialize f' $ .plus e2 e1
+
+      have z := f
+
+     -- have f' := f
+
+      specialize f $ .plus e1' e1 -- y₂ -- .plus e2 e1 --y₂ y₂
+
+      intro f
+
+      rename_i r
+      apply Eq.symm
+      sorry
+
+  | sPlusR =>
+      rename_i n e1 e2 h f
+      intro a
+      have f' := f
+      specialize f  (e1)
+      specialize f' y₂
+
+      have d := f h
+
+
 
 
 -- Theorem (Strong Progress):
@@ -155,24 +216,179 @@ theorem value_is_nf (v : Expr)
 -- If t₁ is a value and t₂ can take a step, then so can t, by plusRight.
 -- If t₁ can take a step, then so can t, by plusLeft.
 --
+-- Basically the work of this theorem is showing that for every case of
+-- our expressions defined inductively we can find a step forward or we have
+-- a value since the expression is a nat and we are done.
+--
 -- Lets formalise this proof as an exercise:
 theorem strong_progress (e : Expr) : IsValue e ∨ ∃ e', Step e e' := by
   induction e with
-  | nat n =>
-      left ; apply IsValue.nat
-  | plus a b c d =>
+  | nat n => left ; apply IsValue.nat
+  | plus e₁ e₂ d o =>
+     cases d
+     cases o
+     rename_i h1 h2
+     -- Given e1 and e2 are both nats ∃ e', Step (e₁.plus e₂) e'
+     -- then we can take a step which is why we choose `right` as the tactic
+     -- because our goal is `IsValue e ∨ ∃ e', Step e e'` and to prove
+     -- we can take a step we choose the RHS of tha `a ∨ b`.
+     right
+     obtain ⟨ n1 ⟩ :=  h1
+     obtain ⟨ n2 ⟩ :=  h2
+     -- Now we have an ∃ e' in our goal. This means we need to show
+     -- there exists an expression in our language that we can take a next step
+     -- to. We have to construct this e' that statisifies the criteria
+     -- Step (plus (nat n1) (nat n2))  e'
+     -- So with our notation we would say  `plus a b ⟶ x` and we have to find x
+     -- in order to prove we can take step forward.
+     --
+      -- To prove that we can take a step we get the nats out of the values
+     -- and then think about what the next step of plus (nat n₁) (nat n₂)
+     -- would evaluate to
+     use Expr.nat $ n1 + n2
+     apply Step.sPlus
+     rename_i h1 h2
+     -- okay second case - PlusRight
+     -- e₁ e₂ : Expr
+     -- h1 : IsValue e₁
+     -- h2 : ∃ e', Step e₂ e'
+     -- ⊢ IsValue (plus e₁ e₂) ∨ ∃ e', Step (plus e₁ e₂) e'
+     -- So there exists an expression e', which e₂ steps to denoted e₂ ⟶ e₂'.
+     -- And e₁ is a value so its a nat.
+     -- Think back to our rules for the operational semantics
+     -- plusRight said if we had `plus nat e` and e ⟶ e'
+     -- then it was true that plus nat e ⟶ plus (nat n) e'
+     -- This rule just steps the right hand side expression in the
+     -- plus because the left hand side is a nat there is no further
+     -- step to make on a nat.
+     right
+     obtain ⟨n⟩ := h1
+     obtain ⟨e', e2Stepe'⟩ := h2
+     use ((Expr.nat n).plus e')
+     -- we know values are nats so get the nat out
+     -- Now we need to decide what expression x is in
+     -- `plus (nat n) e₂) ⟶ x`
+     -- Well the only move here is to step e₂ here. Fortunately
+     -- by assumption we have a proof that `h2: : ∃ e', Step e₂ e'`
+     -- so we know that `e₂ ⟶ e'`.
+     -- Recall the constructor for the PlusRight operational rule:
+     -- I modified the variables slightly to make it more relevant
+     -- to the current goal.
+     --  | sPlusR (n1 : Nat) (e2 e' : Expr) :
+     -- Step (e2) (e') →
+     -- Step (.plus (.nat n1) (e2))  (.plus (.nat n1) e')
+      -- It said prove `e₂ ⟶ e'` and youll get back a proof that
+     -- plus (nat n) e₂) ⟶ e'.
+     -- So now lets use that constructor
+     apply Step.sPlusR
+     -- Now its asking for the proof that e2 steps to e' which we have.
+     exact e2Stepe'
+     rename_i e1Stepse'
+    -- Okay final main goal now.
+    -- This will be the plus left case.
+     obtain ⟨val⟩ := o
+     -- case:
+     obtain ⟨n⟩ := val
+     obtain ⟨e₁', e₁StepsToe₁'⟩ := e1Stepse'
+     right
+     use (.plus e₁' (.nat n))
+     apply Step.sPlusL
+     exact e₁StepsToe₁'
+     rename_i e2Stepse'
+     -- case: e₁ and e₂ both step to the same expression e'
+     right
+     obtain ⟨e₁', b⟩ := e1Stepse'
+     obtain ⟨e₂', d⟩ := e2Stepse'
+     use .plus e₁' e₂
+     have s := Step.sPlusL e₁ e₁' e₂
+     have ll := s b
+     exact ll
 
 
 
 
 example : Step (.plus (.plus (.nat 0) (.nat 3)) (.nat 1)) (.nat 2) := by
+ sorry
 
-  --have a : Step (.plus (.nat 0) (.nat 3)) (.nat 3) := by
-  -- apply Step.sPlus
+-- Multi-step reduction
+-- Time to define a multi-step reduction relation denoted ⟶*
+-- The expression e is related to e' if e can step in any number of steps to e'.
+-- Note that expressions are multi step related to themselves, since `(.nat 2) ⟶* (.nat 2)`.
+-- Since ant expression can reach itself in zero steps, we have a special name for the relation
+-- we call it reflexive.
 --
-  --have f := Step.sPlusL
-  --specialize f (.plus (.nat 0) (.nat 3)) (.nat 3)
+-- Then we define a "result" of a term t as a normal form that t can reach by multi-step reduction.
 --
-  --apply Step.sPlusL a
+-- This is a general definition of the concept of a multi step relation.
+-- Multi R, called the multi-step closure of R, as follows.
+
+-- So a multi step reduction relation is just a new relation
+-- where we say that two expressions e1 and e2 are related (e1 ⟶* e2) if there exists
+-- a sequence of single step reductions that get us from e1 to e2.
 --
-  --apply Step.sPlus
+-- Multi-Step reduction relation is usually denoted ⟶*
+--inductive MultiStep {α : Type } : α → α → Prop where
+--  -- "refl" means `reflexive`. Every expression is a multi step reduction
+--  --of itself since it can be reached by 0 single steps.
+--  | refl (x : α) : MultiStep x x
+--  | step (x y z : Expr) (h₁ : Step x)
+--     (h₂ : MultiStep y z) : MultiStep x z
+
+inductive Multi {α : Type} (R : Relation α) : α → α → Prop where
+  | refl (x : α) : Multi R x x -- refl means reflexive, e ⟶* e.
+  | step (x y z : α) (h₁ : R x y) (h₂ : Multi R y z) : Multi R x z
+
+attribute [refl] Multi.refl
+
+theorem multi_single {α : Type} (R : Relation α) (x y : α)
+    (h : R x y) : Multi R x y := by
+  apply Multi.step (y := y)
+  · exact h
+  · rfl
+
+
+-- In each example we need to construct a sequence of single step
+-- reduction that will prove that the two expressions are MultiStep
+-- related
+
+-- Show 3 ⟶* 3
+example : Multi Step (.nat 3 : Expr) (.nat 3) := by
+  apply Multi.refl
+
+-- Show 0 + 3  ⟶* 0 + 3
+-- This is an example of reflexivity again.
+example : Multi Step (Expr.plus (.nat 0) (.nat 3))  (Expr.plus (.nat 0) (.nat 3)) := by
+  apply Multi.refl
+
+
+-- Copied this solution -- not mine
+example : Multi Step (Expr.plus (.nat 1) (.nat 2)) (.nat (1 + 2)) := by
+  apply Multi.step (y := Expr.nat ( 1 + 2))
+  apply Step.sPlus
+  apply Multi.refl
+
+
+example : Multi Step
+    (Expr.plus (.nat 0) (.plus (.nat 2) (.plus (.nat 0) (.nat 3))))
+    (.plus (.nat 0) (.nat (2 + (0 + 3)))) := by
+  -- (y := expr)` means instantiate the y as the following expression
+
+  apply Multi.step (y := (.plus (.nat 0) (.plus (.nat 2) (.plus (.nat 0) (.nat 3)))))
+  apply Step.sPlusR
+  apply Step.sPlusR
+
+  apply Step.sPlusR
+  apply multi_single Step (.nat 3)
+
+  exact Multi.refl
+
+  apply Multi.step (y := (Expr.plus (Expr.nat 0) (Expr.nat 3))) (Expr.nat (2 + (0 + 3))))
+
+  exact Step.sPlus (Expr.nat 0) (Expr.nat (2 + (0 + 3)))
+  apply Expr.plus  (.nat 0) (.nat (2 + (0 + 3)))
+
+
+example : MultiStep (Expr.plus (.nat 1) (.nat 2))  (.nat (1 + 2)) := by
+  apply MultiStep.step (y := Expr.nat (1 + 2))
+
+  have d:= Step.sPlus ( 1) ( (1+2))
