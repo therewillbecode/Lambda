@@ -305,11 +305,6 @@ theorem strong_progress (e : Expr) : IsValue e ∨ ∃ e', Step e e' := by
      exact ll
 
 
-
-
-example : Step (.plus (.plus (.nat 0) (.nat 3)) (.nat 1)) (.nat 2) := by
- sorry
-
 -- Multi-step reduction
 -- Time to define a multi-step reduction relation denoted ⟶*
 -- The expression e is related to e' if e can step in any number of steps to e'.
@@ -350,7 +345,7 @@ theorem multi_single {α : Type} (R : Relation α) (x y : α)
 
 -- In each example we need to construct a sequence of single step
 -- reduction that will prove that the two expressions are MultiStep
--- related
+-- related.
 
 -- Show 3 ⟶* 3
 example : Multi Step (.nat 3 : Expr) (.nat 3) := by
@@ -361,26 +356,32 @@ example : Multi Step (.nat 3 : Expr) (.nat 3) := by
 example : Multi Step (Expr.plus (.nat 0) (.nat 3))  (Expr.plus (.nat 0) (.nat 3)) := by
   apply Multi.refl
 
-
--- not my solution
-example : Multi Step (Expr.plus (.nat 1) (.nat 2)) (.nat (1 + 2)) := by
-  apply Multi.step (y := Expr.nat ( 1 + 2))
+example : Multi Step
+    (Expr.plus (.nat 0) (.plus (.nat 2) (.plus (.nat 0) (.nat 3))))
+    (.plus (.nat 0) (.nat (2 + (0 + 3)))) := by
+  -- (y := expr)` means instantiate the y as the following expression.
+  -- We set y := to e' where e ⟶ e' in `Multi Step e k`
+ -- So its the LHS expression in `Multi Step e k` stepped forward once.
+  apply Multi.step (y := (Expr.plus (.nat 0) (.plus (.nat 2) (.nat $ 0 + 3))))
+  apply Step.sPlusR
+  apply Step.sPlusR
+  apply Step.sPlus
+   -- Now take the previous e' and step e' ⟶ e'' and then set y := e''
+  apply Multi.step (y := .plus (.nat 0) (.nat (2 + (0 + 3))))
+  apply Step.sPlusR
   apply Step.sPlus
   apply Multi.refl
 
 
 example : Multi Step
-    (Expr.plus (.nat 0) (.plus (.nat 2) (.plus (.nat 0) (.nat 3))))
-    (.plus (.nat 0) (.nat (2 + (0 + 3)))) := by
-  -- (y := expr)` means instantiate the y as the following expression
- -- note this is the LHS but stepped forward one reduction step.
-  apply Multi.step (y := (Expr.plus (.nat 0) (.plus (.nat 2) (.nat $ 0 + 3))))
-  apply Step.sPlusR
-  apply Step.sPlusR
+   ((Expr.plus (.plus (.nat 1) (.nat 2)) (.nat 4)))  (.nat ((1 + 2) + 4)) := by
+  -- Again (y := expr)` means instantiate the y as the following expression.
+  -- We set y := to e' where e ⟶ e' in `Multi Step e k`
+ -- So its the LHS expression in `Multi Step e k` stepped forward once.
+  apply Multi.step (y := (.plus (.nat (1 + 2)) (.nat 4)))
+  apply Step.sPlusL
   apply Step.sPlus
-  -- now set y := to the next reduction step from the one we last set
-  -- y to.
-  apply Multi.step (y := .plus (.nat 0) (.nat (2 + (0 + 3))))
-  apply Step.sPlusR
+  -- same again take the previous e' and step e' ⟶ e'' and then set y := e''
+  apply Multi.step (y := (Expr.nat $ 1 + 2 + 4))
   apply Step.sPlus
   apply Multi.refl
