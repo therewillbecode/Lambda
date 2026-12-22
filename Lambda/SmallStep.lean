@@ -168,44 +168,36 @@ theorem step_deterministic : Deterministic Step := by
     contradiction
   | sPlusL =>
       rename_i e2 e1' e1 h f
-
       intro k
-      cases y₂
-      rename_i n
-      have f' := f
-
-      specialize f $ .nat n
-      specialize f' $ .plus e2 e1
-
-      have z := f
-
-     -- have f' := f
-
-      specialize f $ .plus e1' e1 -- y₂ -- .plus e2 e1 --y₂ y₂
-
-      intro f
-
-      rename_i r
-      apply Eq.symm
-      sorry
-
+      cases k
+      rename_i n1 n2
+      contradiction
+      rename_i e s
+      specialize f $ e
+      rw [f s]
+      rename_i n k s
+      contradiction
   | sPlusR =>
       rename_i n e1 e2 h f
       intro a
-      have f' := f
-      specialize f  (e1)
-      specialize f' y₂
-
-      have d := f h
+      cases a
+      rename_i n1
+      contradiction
+      contradiction
+      rename_i ns e
+      specialize f ns
+      rw [f e]
 
 
 
 
 -- Theorem (Strong Progress):
 -- If t is a term, then either t is a value or else there exists a term t' such that t ⟶ t'.
+-- This proves that our term cannot get stuck when we are reducing it according to the
+-- operational semantics we formalised with the `Step` type.
 --
 -- This theorem says that according to our small step semantics an expression is either
--- a value (nat) or expression can be stepped to another expression.
+-- a value (nat) or the expression can be stepped to another expression.
 --
 -- Proof: By induction on t.
 --
@@ -332,15 +324,6 @@ theorem strong_progress (e : Expr) : IsValue e ∨ ∃ e', Step e e' := by
 inductive Multi {α : Type} (R : Relation α) : α → α → Prop where
   | refl (x : α) : Multi R x x -- refl means reflexive, e ⟶* e.
   | step (x y z : α) (h₁ : R x y) (h₂ : Multi R y z) : Multi R x z
-
-attribute [refl] Multi.refl
-
--- not my solution
-theorem multi_single {α : Type} (R : Relation α) (x y : α)
-    (h : R x y) : Multi R x y := by
-  apply Multi.step (y := y)
-  · exact h
-  · rfl
 
 
 -- In each example we need to construct a sequence of single step
