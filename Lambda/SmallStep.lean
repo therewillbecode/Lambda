@@ -340,6 +340,7 @@ inductive Multi {α : Type} (R : Relation α) : α → α → Prop where
 
 attribute [refl] Multi.refl
 
+-- not my solution
 theorem multi_single {α : Type} (R : Relation α) (x y : α)
     (h : R x y) : Multi R x y := by
   apply Multi.step (y := y)
@@ -361,7 +362,7 @@ example : Multi Step (Expr.plus (.nat 0) (.nat 3))  (Expr.plus (.nat 0) (.nat 3)
   apply Multi.refl
 
 
--- Copied this solution -- not mine
+-- not my solution
 example : Multi Step (Expr.plus (.nat 1) (.nat 2)) (.nat (1 + 2)) := by
   apply Multi.step (y := Expr.nat ( 1 + 2))
   apply Step.sPlus
@@ -372,23 +373,14 @@ example : Multi Step
     (Expr.plus (.nat 0) (.plus (.nat 2) (.plus (.nat 0) (.nat 3))))
     (.plus (.nat 0) (.nat (2 + (0 + 3)))) := by
   -- (y := expr)` means instantiate the y as the following expression
-
-  apply Multi.step (y := (.plus (.nat 0) (.plus (.nat 2) (.plus (.nat 0) (.nat 3)))))
+ -- note this is the LHS but stepped forward one reduction step.
+  apply Multi.step (y := (Expr.plus (.nat 0) (.plus (.nat 2) (.nat $ 0 + 3))))
   apply Step.sPlusR
   apply Step.sPlusR
-
+  apply Step.sPlus
+  -- now set y := to the next reduction step from the one we last set
+  -- y to.
+  apply Multi.step (y := .plus (.nat 0) (.nat (2 + (0 + 3))))
   apply Step.sPlusR
-  apply multi_single Step (.nat 3)
-
-  exact Multi.refl
-
-  apply Multi.step (y := (Expr.plus (Expr.nat 0) (Expr.nat 3))) (Expr.nat (2 + (0 + 3))))
-
-  exact Step.sPlus (Expr.nat 0) (Expr.nat (2 + (0 + 3)))
-  apply Expr.plus  (.nat 0) (.nat (2 + (0 + 3)))
-
-
-example : MultiStep (Expr.plus (.nat 1) (.nat 2))  (.nat (1 + 2)) := by
-  apply MultiStep.step (y := Expr.nat (1 + 2))
-
-  have d:= Step.sPlus ( 1) ( (1+2))
+  apply Step.sPlus
+  apply Multi.refl
