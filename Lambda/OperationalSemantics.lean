@@ -18,10 +18,15 @@ inductive Expr where
   | nat : Nat -> Expr -- constants
   | plus : Expr -> Expr -> Expr
 
--- Operational semantics is a means to specify how programs should behave.
+-- -- Operational semantics
 --
--- The idea behind operational semantics is to abstractly define the possible
+-- Operational semantics is a means to specify how programs should behave.
+-- An operational semantics for a given set of expressions in a language
+-- tells us how such expressions are evaluated. The idea behind operational
+--  semantics is to abstractly define the possible
 -- transitions that programs perform when they execute on an abstract machine.
+-- Few real programming languages have a formal semantics, since modeling
+-- all the details of a real-world language is hard.
 --
 -- We have big-step and small-step semantics. We can think of big-step operational
 -- semantics as telling us what `(1 + 2) + 1` evaluates to `4` all in one "big-step".
@@ -30,7 +35,10 @@ inductive Expr where
 -- steps matter.
 --
 -- In big-step semantics we use the notation `e ⇓ n` to say that the term `e`
--- evaluates to the expression `n`.
+-- fully evaluates to the expression `n`.
+
+-- For big step semantics the relation denoted `e ⇓ e'` to denote what a fulle . W
+--
 -- For our language the big-step semantics are:
 --
 --     -------                (const)
@@ -50,16 +58,26 @@ inductive Eval : Expr → Nat → Prop where
       (h₁ : Eval e₁ n₁) (h₂ : Eval e₂ n₂) :
       Eval (.plus t₁ t₂) (n₁ + n₂)
 
+-- -- Big step versus small step operational semantics.
+--
+-- Whereas big-step semantics looks at how expressions get fully evaluated in one big step.
+-- In small-step semantics where we look at a single step of computation.
+-- If the expression `e` reduces to `e'` then we say that `e` is related to `e'` by our
+-- small step relation since it can be reached in a single step of computation.
+-- We denote this relation by the notation `e ⟶ e'. Read this as two
+-- expressions are related by the small-step relation since one reduction step gets
+-- you from `e` to `e'.
 
--- On the other hand "small-step" semantics would break down the evaluation of this
--- expression into multiple "small-steps`. So the evalutation of `(1 + 2) + 1`
--- would be broken down into the following steps: `(1 + 2) + 1 ⟶ 3 + 1 ⟶ 4`.
--- The symbol `⟶` is how we denote the small-step relation.
-
+-- According to our small-step operational semantics, the expression
+-- `(1 + 2) + 1` would be broken down into the following steps:
+--
+--  `(1 + 2) + 1 ⟶ 3 + 1 ⟶ 4`
+--
+--
 -- Basically we think of this machine as a tuple `(expr, store)` called a "configuration".
 -- The `store` is the environment or state where we keep our variables. The `expr` is
 -- the expression to evaluate.
-
+--
 -- Each time we run through a "step" of evaluation in our program we move
 -- to another state of the machine so we can think of a "step" as a
 -- function `φ : (expr, store) → (expr, store)`. so `φ` is a mapping from one
@@ -75,13 +93,7 @@ inductive Eval : Expr → Nat → Prop where
 --
 -- `⟶` represents a single step in the execution of our program.
 --
--- An operational semantics for a given set of expressions tells us how such
--- expressions are evaluated step by step.
-
-
--- Few real programming languages have a formal semantics, since modeling
--- all the details of a real-world language is hard.
-
+--
 -- But for our little language, the "Small-step" operational semantics are written
 -- informally by the following inference rules:
 --
@@ -142,12 +154,19 @@ inductive Step : Expr → Expr → Prop where
      Step (e2) (e2') →
      Step (.plus (.nat n1) (e2))  (.plus (.nat n1) e2')
 
-
--- Some examples of us proving that one expression in our language
--- steps to another given expression.
-
+-- Proof that the expression `1 + 1` is small-step related to `2`.
+-- Denoted `1 + 1 ⟶ 2`.
 example : Step (.plus (.nat 1) (.nat 1)) (.nat 2) := by
   apply Step.sPlus
+
+-- An example proof that `(1 + 1) + 0` is not small step related to `2`.
+-- We would need to apply two rules in order to reduce, an expr is only
+-- small step related to another if it can get there in one move
+-- according to our formalised small-step semantics `Step`.
+example : ¬Step (.plus (.plus (.nat 1) (.nat 1))  (.nat 0)) (.nat 2) := by
+  intro a
+  contradiction
+
 
 -- Define the notion of a binary relation
 -- examples of relation are Step ⟶ which associates an expression with
