@@ -1,6 +1,10 @@
 import Mathlib.Tactic
-
--- A toy language called that consists of adding natural numbers to serve
+-- Note that this file mostly follows along the chapter from the Software Foundations
+-- book here https://www.engineering.upenn.edu/~cis5000/current/sf-lean/ts/html/Smallstep/#Type-Systems--Smallstep___-Small-step-Operational-Semantics--Multi-Step-Reduction
+-- I have copied only the definitions here and then carried out the proofs myself
+-- as exercises.
+--
+-- This file defines a toy language called that consists of adding natural numbers to serve
 -- as a vehicle for learning about the formalisation of small-step
 -- operational semantics.
 --
@@ -18,6 +22,40 @@ inductive Expr where
 --
 -- The idea behind operational semantics is to abstractly define the possible
 -- transitions that programs perform when they execute on an abstract machine.
+--
+-- We have big-step and small-step semantics. We can think of big-step operational
+-- semantics as telling us what `(1 + 2) + 1` evaluates to `4` all in one "big-step".
+-- There are some shortcomings to this approach, for example it is difficult to
+-- would we reason about concurrency of execution, where intermediate computational
+-- steps matter.
+--
+-- In big-step semantics we use the notation `e ⇓ n` to say that the term `e`
+-- evaluates to the expression `n`.
+-- For our language the big-step semantics are:
+--
+--     -------                (const)
+--     c n ⇓ n
+--
+--      t₁ ⇓ n₁
+--      t₂ ⇓ n₂
+-- -----------------          (plus)
+-- p t₁ t₂ ⇓ n₁ + n₂
+--
+--
+-- Lets formally encode the `const` and `plus` rules for our big-step semantics
+-- in Lean.
+inductive Eval : Expr → Nat → Prop where
+  | const (n : Nat) : Eval (.nat n) n
+  | plus (e₁ e₂ : Expr) (n₁ n₂ : Nat)
+      (h₁ : Eval e₁ n₁) (h₂ : Eval e₂ n₂) :
+      Eval (.plus t₁ t₂) (n₁ + n₂)
+
+
+-- On the other hand "small-step" semantics would break down the evaluation of this
+-- expression into multiple "small-steps`. So the evalutation of `(1 + 2) + 1`
+-- would be broken down into the following steps: `(1 + 2) + 1 ⟶ 3 + 1 ⟶ 4`.
+-- The symbol `⟶` is how we denote the small-step relation.
+
 -- Basically we think of this machine as a tuple `(expr, store)` called a "configuration".
 -- The `store` is the environment or state where we keep our variables. The `expr` is
 -- the expression to evaluate.
@@ -89,6 +127,7 @@ inductive Expr where
 --
 -- A value of `Step e1 e2` serves as a proof that the given expression `e1`
 -- will take a single step to `e2` when we evaluate it.
+--
 inductive Step : Expr → Expr → Prop where
    -- First inference rule: plus
   | sPlus (n1 n2 : Nat) :
@@ -368,3 +407,56 @@ example : Multi Step
   apply Multi.step (y := (Expr.nat $ 1 + 2 + 4))
   apply Step.sPlus
   apply Multi.refl
+
+
+-- Now we need the following three theorems in order to prove `multistep_of_eval`.
+-- These theorems tell us that normal forms and values (nats) are the same thing in the
+-- language we had defined. This didn't have to be the case.
+--
+-- What makes this interesting is that values are a syntactic concept we look at the
+-- syntax for `.const n` to figure out if we have a value. Whereas `normal forms` are
+-- expressions that cannot step further. Normal form is a concept which captures
+-- how an expression steps on an abstract state machine.
+
+theorem nf_is_value (e : Expr)
+    (h : IsNormalForm Step e) : IsValue e := by
+  cases strong_progress e
+  rename_i i
+  exact i
+  rename_i o
+  contradiction
+
+
+theorem nf_same_as_value (e : Expr) :
+    IsNormalForm Step e ↔ IsValue e := by
+  constructor
+  intro a
+  cases strong_progress e
+  rename_i v
+  exact v
+  rename_i k
+  apply nf_is_value
+  exact a
+  intro v
+
+  obtain  ⟨ l, r⟩  := v
+  intro a
+
+  obtain  ⟨ l, r⟩  := a
+  contradiction
+
+  rename_i n
+  intro a
+  obtain ⟨ l, r⟩  := a
+  contradiction
+
+
+--
+-- Now lets prove that big-step and small-step semantics are equivalent.
+-- Eval is our big-step relation encoded in Lean.
+-- So given the expression `e` evaluates to that natural number `n` in
+--  our big-step semantic we want to prove `e` reduces to the same result
+-- `n` when we appliy the rules defined in our Multistep relation.
+theorem multistep_of_eval (e : Expr) (n : Nat) (h : Eval e m) :
+    Multi Step e (.nat n) := by
+  sorry
